@@ -1,0 +1,5 @@
+# Finales de línea consistentes entre Windows y el servidor de producción
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.jpg binary

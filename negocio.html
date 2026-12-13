@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Mi negocio · Merxys</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,300..700&display=swap">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/public.css">
+  <link rel="stylesheet" href="assets/css/dashboard.css">
+  <script defer src="assets/js/store.js"></script>
+  <script defer src="assets/js/ui.js"></script>
+  <script defer src="assets/js/negocio.js"></script>
+</head>
+<body class="dash">
+  <div class="app">
+    <aside class="sidebar" aria-label="Menú de mi negocio">
+      <div class="side-head">
+        <a class="brand" href="#/resumen"><span class="mark-slot"></span>Merxys</a>
+        <span class="role-tag">Mi negocio</span>
+      </div>
+      <nav class="side-nav" id="sideNav" aria-label="Secciones"></nav>
+      <div class="side-foot" id="sideFoot"></div>
+    </aside>
+    <div class="scrim"></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" data-menu aria-label="Abrir menú"><span data-icon="menu"></span></button>
+        <label class="topsearch">
+          <span data-icon="search"></span>
+          <input id="topSearch" type="search" placeholder="Buscar en mis productos" aria-label="Buscar en mis productos">
+        </label>
+        <div class="topbar-right">
+          <button class="btn btn-primary" id="addTop"><span data-icon="plus"></span><span>Añadir producto</span></button>
+        </div>
+      </header>
+      <main class="content" id="view"></main>
+    </div>
+  </div>
+</body>
+</html>

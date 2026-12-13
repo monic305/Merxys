@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="es-CO">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#1f3a30">
+    <title>Merxys · Directorio de comercio y servicios</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,50;1,9..144,300..700,100&family=Figtree:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="estilos.css">
+    <script defer src="directorio.js"></script>
+</head>
+
+<body>
+    <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+            <span>Café de origen</span><b>✶</b><span>Cerámica de Ráquira</span><b>✶</b><span>Flores de la
+                Sabana</span><b>✶</b><span>Belleza por cita</span><b>✶</b><span>Panaderías de barrio</span><b>✶</b><span>Talleres
+                y oficios</span><b>✶</b>
+            <span>Café de origen</span><b>✶</b><span>Cerámica de Ráquira</span><b>✶</b><span>Flores de la
+                Sabana</span><b>✶</b><span>Belleza por cita</span><b>✶</b><span>Panaderías de barrio</span><b>✶</b><span>Talleres
+                y oficios</span><b>✶</b>
+        </div>
+    </div>
+    <header class="masthead" id="masthead">
+        <nav class="wrap" aria-label="Principal">
+            <a class="brand" href="#inicio" aria-label="Merxys, inicio">
+                <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+                    <path d="M3 3h21a13 13 0 0 1 13 13v21H16A13 13 0 0 1 3 24z" fill="currentColor" />
+                    <path d="M11 27V14.5l9 8 9-8V27" fill="none" stroke="#f6f1e7" stroke-width="3"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                    <circle cx="31" cy="9" r="3.4" fill="#e3a83b" />
+                </svg>
+                <span class="brand-text">Merxys<small>directorio local · CO</small></span>
+            </a>
+            <ul class="navlinks">
+                <li><a href="#directorio"><sup>01</sup>Explorar</a></li>
+                <li><a href="#search"><sup>02</sup>Buscar cerca</a></li>
+                <li><a href="#directorio"><sup>03</sup>Oficios</a></li>
+            </ul>
+            <button class="cta" id="join">Registrar mi negocio</button>
+        </nav>
+    </header>
+    <main id="inicio" class="wrap">
+        <section class="hero">
+            <div class="intro">
+                <span class="stamp"><i></i>Directorio colombiano<b>Ed. 2026</b></span>
+                <h1>Encuentra lo que necesitas, <span class="hand">cerca<svg viewBox="0 0 220 24"
+                            preserveAspectRatio="none" aria-hidden="true">
+                            <path d="M4 15c38-8 86-11 128-8 30 2 55 5 84 1M30 20c40-4 90-5 150-1" fill="none"
+                                stroke="currentColor" stroke-width="5" stroke-linecap="round" />
+                        </svg></span>.</h1>
+                <p>Descubre productos, servicios y los negocios que les dan vida en cada rincón de Colombia.</p>
+                <div class="hero-foot">
+                    <div class="faces" aria-hidden="true">
+                        <img src="img/cafe.webp" alt=""><img src="img/unas.webp" alt=""><img src="img/barro.webp"
+                            alt="">
+                    </div>
+                    <p>Oficios reales de <strong>Salento, Ráquira, Chía</strong> y <strong>Sogamoso</strong></p>
+                </div>
+            </div>
+            <div class="collage">
+                <figure class="shot shot-main"><img src="img/flores.webp"
+                        alt="Florista en delantal entre los ramos de su tienda">
+                    <figcaption><span>N.º 04</span>Floristería La Esquina<small>Chía, Cundinamarca</small>
+                    </figcaption>
+                </figure>
+                <figure class="shot shot-small"><img src="img/cafe.webp" alt="Café de origen recién preparado">
+                </figure>
+                <svg class="seal" viewBox="0 0 120 120" aria-hidden="true">
+                    <defs>
+                        <path id="ring" d="M60 60m-44 0a44 44 0 1 1 88 0a44 44 0 1 1-88 0" />
+                    </defs>
+                    <text>
+                        <textPath href="#ring">hecho cerca · comprado cerca · hecho cerca ·</textPath>
+                    </text>
+                    <path d="M60 46l3.6 10.4L74 60l-10.4 3.6L60 74l-3.6-10.4L46 60l10.4-3.6z" />
+                </svg>
+            </div>
+        </section>
+        <form id="search" class="search"><label><span>¿Qué estás buscando?</span><input type="search" id="query"
+                    placeholder="Ej. uñas, café, artesanías"></label><label><span>Departamento</span><select id="dept">
+                    <option value="">Toda Colombia</option>
+                </select></label><label><span>Municipio</span><select id="city" disabled>
+                    <option value="">Todos los municipios</option>
+                </select></label><button class="primary">Buscar</button></form>
+        <section id="directorio">
+            <div class="sectionhead">
+                <div><span class="kicker">EXPLORA EL DIRECTORIO</span>
+                    <h2>Negocios para descubrir</h2>
+                </div><span id="count" aria-live="polite"></span>
+            </div>
+            <div class="filters" id="filters" aria-label="Filtrar por tipo de oferta"></div>
+            <div id="cards" class="cards"></div>
+            <p class="note">Las fichas marcadas como muestra ilustran cómo se verá cada negocio.</p>
+        </section>
+    </main>
+    <footer class="site-footer">
+        <div class="wrap">
+            <section class="footer-cta">
+                <div>
+                    <span class="footer-eyebrow">Para negocios locales</span>
+                    <h2>¿Tienes un negocio? <em>Ponlo en el mapa.</em></h2>
+                    <p>Crea tu ficha gratis en un par de minutos y deja que te encuentren quienes están cerca.</p>
+                </div>
+                <button class="cta cta-light" id="footerJoin" type="button">Registrar mi negocio</button>
+            </section>
+
+            <div class="footer-grid">
+                <div class="footer-about">
+                    <a class="brand" href="#inicio" aria-label="Merxys, inicio"><svg class="mark" viewBox="0 0 40 40"
+                            aria-hidden="true">
+                            <path d="M3 3h21a13 13 0 0 1 13 13v21H16A13 13 0 0 1 3 24z" fill="currentColor" />
+                            <path d="M11 27V14.5l9 8 9-8V27" fill="none" stroke="#1f3a30" stroke-width="3"
+                                stroke-linecap="round" stroke-linejoin="round" />
+                            <circle cx="31" cy="9" r="3.4" fill="#e3a83b" />
+                        </svg><span class="brand-text">Merxys</span></a>
+                    <p>Directorio de comercio y servicios de Colombia. Conectamos a la gente con los oficios, tiendas
+                        y talleres de su propio barrio.</p>
+                    <div class="socials">
+                        <a href="#" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="3" y="3" width="18" height="18" rx="5" />
+                                <circle cx="12" cy="12" r="4" />
+                                <circle cx="17.5" cy="6.5" r=".8" fill="currentColor" />
+                            </svg></a>
+                        <a href="#" aria-label="Facebook"><svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M14 21v-8h3l.5-3.5H14V7.6c0-1 .3-1.7 1.8-1.7h1.8V2.8A24 24 0 0 0 15 2.6c-2.6 0-4.4 1.6-4.4 4.5v2.4H7.7V13h2.9v8" />
+                            </svg></a>
+                        <a href="#" aria-label="WhatsApp"><svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3.5 20.5l1.3-4.3A8.5 8.5 0 1 1 8 19.4z" />
+                                <path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.3-1.6-2.7-2.7l.9-1-1-2z" />
+                            </svg></a>
+                        <a href="#" aria-label="TikTok"><svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M14 3v11.5a3.5 3.5 0 1 1-3-3.46M14 3c.4 2.6 2.2 4.4 5 4.6" />
+                            </svg></a>
+                    </div>
+                </div>
+
+                <nav class="footer-col" aria-label="Categorías">
+                    <h3>Categorías</h3>
+                    <ul>
+                        <li><a href="#directorio" data-q="café">Café de origen</a></li>
+                        <li><a href="#directorio" data-q="artesanías">Artesanías</a></li>
+                        <li><a href="#directorio" data-q="belleza">Belleza</a></li>
+                        <li><a href="#directorio" data-q="flores">Flores</a></li>
+                    </ul>
+                </nav>
+
+                <nav class="footer-col" aria-label="Regiones">
+                    <h3>Regiones</h3>
+                    <ul>
+                        <li><a href="#directorio" data-dept="Boyacá">Boyacá</a></li>
+                        <li><a href="#directorio" data-dept="Cundinamarca">Cundinamarca</a></li>
+                        <li><a href="#directorio" data-dept="Quindío">Quindío</a></li>
+                        <li><a href="#search">Ver toda Colombia →</a></li>
+                    </ul>
+                </nav>
+
+                <div class="footer-col">
+                    <h3>Escríbenos</h3>
+                    <ul>
+                        <li><a href="mailto:hola@merxys.co">hola@merxys.co</a></li>
+                        <li><span>Lun a vie · 8:00 a 18:00</span></li>
+                        <li><span>Bogotá, Colombia</span></li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="footer-word" aria-hidden="true">Merxys</div>
+
+            <div class="footer-bottom">
+                <span>© 2026 Merxys. Hecho con café en Colombia.</span>
+                <div>
+                    <a href="#">Términos</a>
+                    <a href="#">Privacidad</a>
+                    <a href="#inicio" class="totop">Volver arriba ↑</a>
+                </div>
+            </div>
+        </div>
+    </footer>
+    <dialog id="modal" aria-labelledby="modalTitle"><button id="close" aria-label="Cerrar" class="close">×</button>
+        <div id="content"></div>
+    </dialog><template id="editor">
+        <form id="profileForm"><span class="kicker">MI NEGOCIO</span>
+            <h2 id="modalTitle"></h2>
+            <p>Tu ficha se guarda en este navegador y podrás editarla cuando quieras.</p><label>Nombre del negocio<input
+                    name="name" required maxlength="75"></label>
+            <div class="pair"><label>Tipo de oferta<select name="type">
+                        <option>Productos</option>
+                        <option>Servicios</option>
+                    </select></label><label>Categoría<input name="category" required maxlength="45"
+                        placeholder="Ej. Belleza"></label></div>
+            <div class="pair"><label>Departamento<input name="dept" required list="departamentos"
+                        maxlength="55"></label><label>Municipio<input name="city" required maxlength="55"></label></div>
+            <label>Productos o servicios<textarea name="offer" required maxlength="450" rows="3"
+                    placeholder="¿Qué pueden encontrar en tu negocio?"></textarea></label><label>Correo de
+                contacto<input name="email" required type="email" maxlength="128"></label><button
+                class="primary">Guardar mi ficha</button>
+            <p class="error" role="alert"></p>
+        </form>
+    </template><datalist id="departamentos"></datalist>
+</body>
+
+</html>

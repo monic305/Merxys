@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Merxys · Encuentra negocios cerca de ti</title>
+  <meta name="description" content="Busca restaurantes, tiendas, servicios y negocios locales de Colombia.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,300..700&display=swap">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/public.css">
+  <script defer src="assets/js/store.js"></script>
+  <script defer src="assets/js/ui.js"></script>
+  <script defer src="assets/js/buscar.js"></script>
+</head>
+<body class="public">
+  <header class="topnav" id="topnav">
+    <a class="brand topnav-brand" href="index.html" aria-label="Merxys, inicio"><span class="mark-slot"></span>Merxys</a>
+    <form class="searchbox searchbox-compact" id="searchTop" role="search" autocomplete="off"></form>
+    <nav class="topnav-links" id="authLinks" aria-label="Cuenta"></nav>
+  </header>
+
+  <!-- Inicio tipo buscador -->
+  <main class="home" id="home">
+    <div class="home-inner">
+      <h1 class="home-logo"><span class="mark-slot"></span>Merxys</h1>
+      <p class="home-tagline">Encuentra negocios, productos y servicios cerca de ti</p>
+      <form class="searchbox" id="searchHome" role="search" autocomplete="off"></form>
+      <div class="suggest" id="suggest" aria-label="Búsquedas sugeridas"></div>
+      <section class="shortcuts" aria-label="Explorar por categoría">
+        <div class="shortcuts-grid" id="shortcuts"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Resultados -->
+  <main class="results" id="results" hidden>
+    <nav class="tabs" id="tabs" aria-label="Categorías"></nav>
+    <div class="results-wrap">
+      <section class="results-list">
+        <p class="results-meta" id="resultsMeta" aria-live="polite"></p>
+        <div id="resultsList"></div>
+      </section>
+      <aside class="results-aside">
+        <div class="promo">
+          <span class="promo-ico" id="promoIco"></span>
+          <h3>¿Tienes un negocio?</h3>
+          <p>Haz que te encuentren quienes buscan lo que vendes. Es gratis.</p>
+          <a class="btn btn-primary btn-sm" href="registro.html">Registrar mi negocio</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="pubfoot">
+    <span>Colombia</span>
+    <nav>
+      <a href="registro.html">Registra tu negocio</a>
+      <a href="mailto:soporte@merxys.co">Ayuda</a>
+      <a href="#">Privacidad</a>
+      <a href="#">Términos</a>
+    </nav>
+  </footer>
+</body>
+</html>

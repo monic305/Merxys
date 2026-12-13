@@ -1,0 +1,18 @@
+# Documentación de contexto: solo local
+contexto/
+
+# Dependencias y compilados
+node_modules/
+dist/
+coverage/
+backend/src/generated/
+
+# Variables de entorno (nunca se suben; usar .env.example)
+.env
+.env.*
+!.env.example
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+*.log

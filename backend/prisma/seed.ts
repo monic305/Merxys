@@ -1,0 +1,158 @@
+/**
+ * Carga inicial de datos. Se puede ejecutar varias veces sin duplicar registros.
+ *   npx prisma db seed
+ *
+ * 1. Departamentos y municipios (DIVIPOLA - DANE) desde prisma/data/divipola.json.
+ * 2. Categorías (tipos de negocio).
+ * 3. Solo fuera de producción: administrador y negocios FICTICIOS de demostración.
+ *    (SEED_DEMO=false los omite.)
+ * 4. En producción: administrador inicial si se definen ADMIN_EMAIL y ADMIN_PASSWORD.
+ */
+import 'dotenv/config';
+import { readFileSync } from 'node:fs';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PasswordHasher } from '@nestjs/authentication';
+import { PrismaClient } from '../src/generated/prisma/client.js';
+import type { MunicipalityKind } from '../src/generated/prisma/enums.js';
+import { CATEGORIES } from './data/categories.js';
+import { DEMO_ADMIN, DEMO_BUSINESSES, DEMO_PASSWORD, DEMO_PRODUCTS } from './data/demo.js';
+
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+const hasher = new PasswordHasher();
+
+type DivipolaRow = [string, string, string, string, MunicipalityKind];
+const divipola = JSON.parse(readFileSync(new URL('./data/divipola.json', import.meta.url), 'utf8')) as { rows: DivipolaRow[] };
+
+/** "SAN JOSÉ DE CÚCUTA" -> "San José de Cúcuta"; "BOGOTÁ, D.C." -> "Bogotá, D.C." */
+const SMALL_WORDS = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e']);
+function titleCase(value: string): string {
+  return value
+    .toLocaleLowerCase('es')
+    .split(' ')
+    .map((word, i) => {
+      if (word === 'd.c.') return 'D.C.';
+      if (i > 0 && SMALL_WORDS.has(word)) return word;
+      return word.charAt(0).toLocaleUpperCase('es') + word.slice(1);
+    })
+    .join(' ');
+}
+
+async function seedLocations() {
+  const departments = new Map<string, string>();
+  for (const [depCode, depName] of divipola.rows) departments.set(depCode, depName);
+
+  for (const [code, rawName] of departments) {
+    const name = titleCase(rawName);
+    const kind = code === '11' ? 'DISTRITO_CAPITAL' : 'DEPARTAMENTO';
+    await prisma.department.upsert({ where: { code }, create: { code, name, kind }, update: { name, kind } });
+  }
+
+  // Municipios en lotes para no abrir 1.122 consultas a la vez
+  const rows = divipola.rows;
+  for (let i = 0; i < rows.length; i += 100) {
+    await prisma.$transaction(
+      rows.slice(i, i + 100).map(([departmentCode, , code, rawName, kind]) => {
+        const name = titleCase(rawName);
+        return prisma.municipality.upsert({
+          where: { code },
+          create: { code, name, kind, departmentCode },
+          update: { name, kind, departmentCode },
+        });
+      }),
+    );
+  }
+  console.log(`✔ ${departments.size} departamentos y ${rows.length} municipios`);
+}
+
+async function seedCategories() {
+  for (const [sortOrder, c] of CATEGORIES.entries()) {
+    await prisma.category.upsert({
+      where: { id: c.id },
+      create: { id: c.id, name: c.name, keywords: c.keywords, sortOrder },
+      update: { name: c.name, keywords: c.keywords, sortOrder },
+    });
+  }
+  console.log(`✔ ${CATEGORIES.length} categorías`);
+}
+
+async function ensureAdmin(email: string, password: string, name: string) {
+  const exists = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+  if (exists) return;
+  await prisma.user.create({
+    data: { email: email.toLowerCase(), name, role: 'ADMIN', passwordHash: await hasher.hash(password) },
+  });
+  console.log(`✔ Administrador ${email}`);
+}
+
+async function seedDemo() {
+  await ensureAdmin(DEMO_ADMIN.email, DEMO_ADMIN.password, DEMO_ADMIN.name);
+  const passwordHash = await hasher.hash(DEMO_PASSWORD); // misma clave para todos los dueños demo
+  const day = 864e5;
+  const ago = (days: number) => new Date(Date.now() - days * day);
+  let created = 0;
+
+  for (const [i, b] of DEMO_BUSINESSES.entries()) {
+    if (await prisma.user.findUnique({ where: { email: b.email } })) continue; // ya cargado
+
+    const municipality = await prisma.municipality.findFirstOrThrow({
+      where: { name: titleCase(b.city), department: { name: titleCase(b.dept) } },
+    });
+    const products = DEMO_PRODUCTS[b.email] ?? [];
+
+    // Usuario + negocio + productos en una sola operación (todo o nada)
+    await prisma.user.create({
+      data: {
+        email: b.email,
+        name: b.owner,
+        passwordHash,
+        documentNumber: String(1052300000 + i * 48127),
+        status: b.status === 'REJECTED' ? 'BLOCKED' : 'ACTIVE',
+        createdAt: ago(b.daysAgo),
+        business: {
+          create: {
+            name: b.name,
+            nit: `${900100200 + i * 7311}-${i % 9}`,
+            categoryId: b.category,
+            description: b.description,
+            phone: '3' + String(101234567 + i * 1234567).slice(0, 9),
+            address: ['Cra. 11 # 14-32', 'Calle 12 # 9-45', 'Av. Central # 20-10', 'Cra. 9 # 5-60', 'Calle 18 # 11-02'][i % 5],
+            hours: 'Lun a sáb · 8:00 a. m. – 7:00 p. m.',
+            coverUrl: b.photo ?? null,
+            municipalityCode: municipality.code,
+            status: b.status,
+            verifiedAt: b.status === 'VERIFIED' ? ago(Math.max(b.daysAgo - 1, 0)) : null,
+            createdAt: ago(b.daysAgo + (i % 3) * 0.1),
+            products: {
+              create: products.map(([name, category, price, description, type, photos], p) => ({
+                name, category, price, description,
+                type: type ?? 'PRODUCT',
+                createdAt: ago(30 - p),
+                images: { create: (photos ?? []).map((url, position) => ({ url, position })) },
+              })),
+            },
+          },
+        },
+      },
+    });
+    created++;
+  }
+  console.log(`✔ ${created} negocios de demostración nuevos (${DEMO_BUSINESSES.length} en total)`);
+}
+
+async function main() {
+  await seedLocations();
+  await seedCategories();
+
+  const production = process.env.NODE_ENV === 'production';
+  if (!production && process.env.SEED_DEMO !== 'false') await seedDemo();
+  if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+    await ensureAdmin(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD, 'Administrador Merxys');
+  }
+}
+
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

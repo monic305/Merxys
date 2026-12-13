@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Merxys (local)",
+      "Group": "Merxys",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "merxys",
+      "Username": "merxys",
+      "SSLMode": "prefer"
+    }
+  }
+}

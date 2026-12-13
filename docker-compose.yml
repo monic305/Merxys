@@ -1,0 +1,54 @@
+# Merxys · servicios de desarrollo local (PostgreSQL + pgAdmin)
+# Angular/Frontend y NestJS se ejecutan directamente en el computador.
+# Uso:  docker compose up -d      (desde la raíz del repositorio)
+name: merxys
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    container_name: merxys-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-merxys}
+      POSTGRES_USER: ${POSTGRES_USER:-merxys}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en el archivo .env}
+      TZ: America/Bogota
+    # Solo escucha en el propio computador (127.0.0.1): no queda expuesto a la red local.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - merxys-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - merxys-net
+
+  pgadmin:
+    image: dpage/pgadmin4:9.20
+    container_name: merxys-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@merxys.dev}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?Define PGADMIN_PASSWORD en el archivo .env}
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+    ports:
+      - "127.0.0.1:${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - merxys-pgadmin:/var/lib/pgadmin
+      # Registra el servidor de Merxys automáticamente (host = nombre del servicio en la red de Docker)
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - merxys-net
+
+volumes:
+  merxys-pgdata:
+  merxys-pgadmin:
+
+networks:
+  merxys-net:

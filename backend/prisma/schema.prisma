@@ -1,0 +1,154 @@
+// Merxys · modelo de datos (Prisma ORM 7 + PostgreSQL)
+// La URL de conexión vive en prisma.config.ts (variable DATABASE_URL).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Ubicaciones (DIVIPOLA - DANE) ----------
+
+enum DepartmentKind {
+  DEPARTAMENTO
+  DISTRITO_CAPITAL // Bogotá, D.C. (código 11)
+}
+
+enum MunicipalityKind {
+  MUNICIPIO
+  ISLA                   // San Andrés (88001)
+  AREA_NO_MUNICIPALIZADA // Amazonas, Guainía y Vaupés
+}
+
+model Department {
+  code           String           @id @db.Char(2) // texto: conserva el cero inicial ("05")
+  name           String           @db.VarChar(80)
+  kind           DepartmentKind   @default(DEPARTAMENTO)
+  municipalities Municipality[]
+
+  @@map("departments")
+}
+
+model Municipality {
+  code           String           @id @db.Char(5) // "05001"
+  name           String           @db.VarChar(80)
+  kind           MunicipalityKind @default(MUNICIPIO)
+  departmentCode String           @map("department_code") @db.Char(2)
+  department     Department       @relation(fields: [departmentCode], references: [code], onDelete: Restrict)
+  businesses     Business[]
+
+  @@index([departmentCode])
+  @@map("municipalities")
+}
+
+// ---------- Categorías (tipos de negocio) ----------
+
+model Category {
+  id         String     @id @db.VarChar(40) // slug estable que usa el frontend: "comida", "tecnologia"...
+  name       String     @unique @db.VarChar(60)
+  keywords   String     @db.Text // palabras relacionadas (sin tildes) para el buscador: "zapato calzado ..."
+  sortOrder  Int        @default(0) @map("sort_order")
+  businesses Business[]
+
+  @@map("categories")
+}
+
+// ---------- Usuarios ----------
+
+enum Role {
+  ADMIN
+  OWNER
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+model User {
+  id             String     @id @default(uuid()) @db.Uuid
+  email          String     @unique @db.VarChar(120) // siempre en minúsculas
+  passwordHash   String     @map("password_hash")
+  name           String     @db.VarChar(80)
+  documentNumber String?    @map("document_number") @db.VarChar(12) // cédula: privada, no editable
+  role           Role       @default(OWNER)
+  status         UserStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  business       Business?
+
+  @@map("users")
+}
+
+// ---------- Negocios ----------
+
+enum BusinessStatus {
+  PENDING  // registrado, esperando verificación del administrador
+  VERIFIED // visible en el buscador
+  REJECTED // el administrador confirmó que no existe: la cuenta del dueño queda bloqueada
+}
+
+model Business {
+  id               String         @id @default(uuid()) @db.Uuid
+  ownerId          String         @unique @map("owner_id") @db.Uuid // un negocio por cuenta (igual que el frontend)
+  owner            User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name             String         @db.VarChar(75)
+  nit              String?        @unique @db.VarChar(15) // texto, no número; no editable
+  categoryId       String         @map("category_id") @db.VarChar(40)
+  category         Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  description      String         @db.VarChar(400)
+  phone            String         @db.VarChar(10)
+  address          String         @db.VarChar(100)
+  hours            String?        @db.VarChar(80)
+  logoUrl          String?        @map("logo_url") @db.Text
+  coverUrl         String?        @map("cover_url") @db.Text
+  municipalityCode String         @map("municipality_code") @db.Char(5)
+  municipality     Municipality   @relation(fields: [municipalityCode], references: [code], onDelete: Restrict)
+  status           BusinessStatus @default(PENDING)
+  verifiedAt       DateTime?      @map("verified_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  products         Product[]
+
+  @@index([status, categoryId])
+  @@index([municipalityCode])
+  @@map("businesses")
+}
+
+// ---------- Productos y servicios ----------
+
+enum ProductType {
+  PRODUCT
+  SERVICE
+}
+
+model Product {
+  id          String         @id @default(uuid()) @db.Uuid
+  businessId  String         @map("business_id") @db.Uuid
+  business    Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  type        ProductType    @default(PRODUCT)
+  name        String         @db.VarChar(80)
+  description String         @default("") @db.VarChar(500)
+  price       Decimal        @db.Decimal(12, 0) // pesos colombianos, sin decimales
+  category    String         @db.VarChar(40) // agrupación propia del negocio: "Portátiles", "Bebidas"...
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  images      ProductImage[]
+
+  @@index([businessId, createdAt])
+  @@map("products")
+}
+
+model ProductImage {
+  id        String  @id @default(uuid()) @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String  @db.Text
+  position  Int     @db.SmallInt // 0 = portada
+
+  @@unique([productId, position])
+  @@map("product_images")
+}

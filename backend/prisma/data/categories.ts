@@ -6,7 +6,7 @@ export const CATEGORIES = [
   { id: 'belleza', name: 'Belleza',
     keywords: 'belleza peluqueria barberia spa unas manicure pedicure maquillaje estetica cabello salon cejas pestanas corte barba masajes' },
   { id: 'comida', name: 'Comida',
-    keywords: 'comida restaurante asadero lichigo almuerzo corrientazo pizza hamburguesa panaderia cafe cafeteria carne pollo comer piqueteadero comidas rapidas postres desayuno tortas pasteleria' },
+    keywords: 'comida restaurante asadero lichigo almuerzo corrientazo pizza hamburguesa panaderia cafe cafeteria carne pollo comer piqueteadero comidas rapidas postres desayuno pasteleria' },
   { id: 'electricidad', name: 'Electricidad',
     keywords: 'electricidad electricista electrico electricos cable instalaciones iluminacion bombillo tomas breaker' },
   { id: 'electrodomesticos', name: 'Electrodomésticos',

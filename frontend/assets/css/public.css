@@ -220,6 +220,18 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .note-lock { display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--soft); font-size: 13px; color: var(--muted); }
 .note-lock .ico { color: var(--ink-2); flex: none; margin-top: 1px; }
 
+/* Registro: tipo de persona (natural / jurídica) */
+.person-type { display: grid; gap: 10px; }
+.type-card { position: relative; display: flex; gap: 14px; align-items: flex-start; padding: 16px; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; transition: border-color .2s, background .2s, box-shadow .2s; }
+.type-card:hover { border-color: var(--faint); }
+.type-card input { position: absolute; opacity: 0; pointer-events: none; }
+.type-card .type-ico { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--soft); color: var(--ink-2); }
+.type-card .type-text b { display: block; font-weight: 500; }
+.type-card .type-text small { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; margin-top: 2px; }
+.type-card:has(input:checked) { border-color: var(--red); background: var(--red-50); box-shadow: 0 0 0 1px var(--red) inset; }
+.type-card:has(input:checked) .type-ico { background: var(--red); color: #fff; }
+.type-card:has(input:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
+
 @media (max-width: 900px) {
   .auth { grid-template-columns: 1fr; }
   .auth-side { display: none; }

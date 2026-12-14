@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
 import { Authenticate, CurrentUser } from '@nestjs/authentication';
 import type { AuthUser } from '../auth/auth-user.js';
-import { RequireRole } from '../auth/roles.guard.js';
+import { OWNER_ROLES, RequireRole } from '../auth/roles.guard.js';
 import { uuidSchema } from '../common/schemas.js';
 import { updateBusinessSchema, type UpdateBusinessDto } from './businesses.schemas.js';
 import { BusinessesService } from './businesses.service.js';
@@ -19,7 +19,7 @@ export class PublicBusinessesController {
 }
 
 /** Panel del empresario: su propio negocio (datos privados incluidos). */
-@RequireRole('OWNER')
+@RequireRole(...OWNER_ROLES)
 @Controller('my-business')
 export class MyBusinessController {
   constructor(private readonly businesses: BusinessesService) {}

@@ -1,5 +1,9 @@
 // Merxys · modelo de datos (Prisma ORM 7 + PostgreSQL)
 // La URL de conexión vive en prisma.config.ts (variable DATABASE_URL).
+//
+// Nombres: en el código (TypeScript) los modelos y campos están en inglés; en la
+// base de datos, tablas, columnas y valores están en español gracias a @map/@@map,
+// para que se lean con facilidad en pgAdmin. Ejemplo: Business.name -> negocios.nombre_negocio.
 
 generator client {
   provider = "prisma-client"
@@ -15,140 +19,158 @@ datasource db {
 enum DepartmentKind {
   DEPARTAMENTO
   DISTRITO_CAPITAL // Bogotá, D.C. (código 11)
+
+  @@map("tipo_departamento")
 }
 
 enum MunicipalityKind {
   MUNICIPIO
   ISLA                   // San Andrés (88001)
   AREA_NO_MUNICIPALIZADA // Amazonas, Guainía y Vaupés
+
+  @@map("tipo_municipio")
 }
 
 model Department {
-  code           String           @id @db.Char(2) // texto: conserva el cero inicial ("05")
-  name           String           @db.VarChar(80)
-  kind           DepartmentKind   @default(DEPARTAMENTO)
+  code           String         @id @map("codigo") @db.Char(2) // texto: conserva el cero inicial ("05")
+  name           String         @map("nombre") @db.VarChar(80)
+  kind           DepartmentKind @default(DEPARTAMENTO) @map("tipo")
   municipalities Municipality[]
 
-  @@map("departments")
+  @@map("departamentos")
 }
 
 model Municipality {
-  code           String           @id @db.Char(5) // "05001"
-  name           String           @db.VarChar(80)
-  kind           MunicipalityKind @default(MUNICIPIO)
-  departmentCode String           @map("department_code") @db.Char(2)
+  code           String           @id @map("codigo") @db.Char(5) // "05001"
+  name           String           @map("nombre") @db.VarChar(80)
+  kind           MunicipalityKind @default(MUNICIPIO) @map("tipo")
+  departmentCode String           @map("departamento_codigo") @db.Char(2)
   department     Department       @relation(fields: [departmentCode], references: [code], onDelete: Restrict)
   businesses     Business[]
 
   @@index([departmentCode])
-  @@map("municipalities")
+  @@map("municipios")
 }
 
 // ---------- Categorías (tipos de negocio) ----------
 
 model Category {
-  id         String     @id @db.VarChar(40) // slug estable que usa el frontend: "comida", "tecnologia"...
-  name       String     @unique @db.VarChar(60)
-  keywords   String     @db.Text // palabras relacionadas (sin tildes) para el buscador: "zapato calzado ..."
-  sortOrder  Int        @default(0) @map("sort_order")
+  id         String     @id @db.VarChar(40) // identificador legible que usa el frontend: "comida", "tecnologia"...
+  name       String     @unique @map("nombre") @db.VarChar(60)
+  keywords   String     @map("palabras_clave") @db.Text // palabras relacionadas (sin tildes) para el buscador
+  sortOrder  Int        @default(0) @map("orden")
   businesses Business[]
 
-  @@map("categories")
+  @@map("categorias")
 }
 
 // ---------- Usuarios ----------
 
+/// ADMIN = administrador de Merxys. PERSONA_NATURAL y PERSONA_JURIDICA son dueños de un
+/// negocio con los mismos permisos; cambia lo que registran:
+///   persona natural  -> nombre completo (propietario) y cédula; sin NIT.
+///   persona jurídica -> razón social (propietario) y NIT; sin cédula.
 enum Role {
-  ADMIN
-  OWNER
+  ADMIN            @map("ADMINISTRADOR")
+  PERSONA_NATURAL
+  PERSONA_JURIDICA
+
+  @@map("rol")
 }
 
 enum UserStatus {
-  ACTIVE
-  BLOCKED
+  ACTIVE  @map("ACTIVO")
+  BLOCKED @map("BLOQUEADO")
+
+  @@map("estado_usuario")
 }
 
 model User {
   id             String     @id @default(uuid()) @db.Uuid
-  email          String     @unique @db.VarChar(120) // siempre en minúsculas
-  passwordHash   String     @map("password_hash")
-  name           String     @db.VarChar(80)
-  documentNumber String?    @map("document_number") @db.VarChar(12) // cédula: privada, no editable
-  role           Role       @default(OWNER)
-  status         UserStatus @default(ACTIVE)
-  createdAt      DateTime   @default(now()) @map("created_at")
-  updatedAt      DateTime   @updatedAt @map("updated_at")
+  email          String     @unique @map("correo_electronico") @db.VarChar(120) // siempre en minúsculas
+  passwordHash   String     @map("contrasena") // NUNCA la contraseña real: se guarda cifrada (hash scrypt)
+  name           String     @map("propietario") @db.VarChar(120) // nombre completo (natural) o razón social (jurídica)
+  documentNumber String?    @map("cedula") @db.VarChar(12) // solo persona natural; privada, no editable
+  avatarUrl      String?    @map("foto_perfil") @db.Text
+  role           Role       @map("rol")
+  status         UserStatus @default(ACTIVE) @map("estado")
+  createdAt      DateTime   @default(now()) @map("creado_en")
+  updatedAt      DateTime   @updatedAt @map("actualizado_en")
   business       Business?
 
-  @@map("users")
+  @@map("usuarios")
 }
 
 // ---------- Negocios ----------
 
 enum BusinessStatus {
-  PENDING  // registrado, esperando verificación del administrador
-  VERIFIED // visible en el buscador
-  REJECTED // el administrador confirmó que no existe: la cuenta del dueño queda bloqueada
+  PENDING  @map("PENDIENTE")  // registrado, esperando verificación del administrador
+  VERIFIED @map("VERIFICADO") // visible en el buscador
+  REJECTED @map("RECHAZADO")  // el administrador confirmó que no existe: la cuenta del dueño queda bloqueada
+
+  @@map("estado_negocio")
 }
 
 model Business {
   id               String         @id @default(uuid()) @db.Uuid
-  ownerId          String         @unique @map("owner_id") @db.Uuid // un negocio por cuenta (igual que el frontend)
+  ownerId          String         @unique @map("propietario_id") @db.Uuid // un dueño = un negocio
   owner            User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  name             String         @db.VarChar(75)
-  nit              String?        @unique @db.VarChar(15) // texto, no número; no editable
-  categoryId       String         @map("category_id") @db.VarChar(40)
+  name             String         @map("nombre_negocio") @db.VarChar(75) // nombre del negocio o nombre comercial
+  nit              String?        @unique @db.VarChar(15) // solo persona jurídica (obligatorio); no editable
+  categoryId       String         @map("categoria_id") @db.VarChar(40)
   category         Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  description      String         @db.VarChar(400)
-  phone            String         @db.VarChar(10)
-  address          String         @db.VarChar(100)
-  hours            String?        @db.VarChar(80)
-  logoUrl          String?        @map("logo_url") @db.Text
-  coverUrl         String?        @map("cover_url") @db.Text
-  municipalityCode String         @map("municipality_code") @db.Char(5)
+  description      String         @map("descripcion") @db.VarChar(400)
+  phone            String         @map("telefono") @db.VarChar(10)
+  address          String         @map("direccion") @db.VarChar(100)
+  hours            String?        @map("horario") @db.VarChar(80)
+  logoUrl          String?        @map("logo") @db.Text
+  coverUrl         String?        @map("foto_portada") @db.Text
+  municipalityCode String         @map("municipio_codigo") @db.Char(5)
   municipality     Municipality   @relation(fields: [municipalityCode], references: [code], onDelete: Restrict)
-  status           BusinessStatus @default(PENDING)
-  verifiedAt       DateTime?      @map("verified_at")
-  createdAt        DateTime       @default(now()) @map("created_at")
-  updatedAt        DateTime       @updatedAt @map("updated_at")
+  status           BusinessStatus @default(PENDING) @map("estado")
+  verifiedAt       DateTime?      @map("verificado_en")
+  createdAt        DateTime       @default(now()) @map("creado_en")
+  updatedAt        DateTime       @updatedAt @map("actualizado_en")
   products         Product[]
 
   @@index([status, categoryId])
   @@index([municipalityCode])
-  @@map("businesses")
+  @@map("negocios")
 }
 
 // ---------- Productos y servicios ----------
 
 enum ProductType {
-  PRODUCT
-  SERVICE
+  PRODUCT @map("PRODUCTO")
+  SERVICE @map("SERVICIO")
+
+  @@map("tipo_producto")
 }
 
 model Product {
   id          String         @id @default(uuid()) @db.Uuid
-  businessId  String         @map("business_id") @db.Uuid
+  businessId  String         @map("negocio_id") @db.Uuid
   business    Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  type        ProductType    @default(PRODUCT)
-  name        String         @db.VarChar(80)
-  description String         @default("") @db.VarChar(500)
-  price       Decimal        @db.Decimal(12, 0) // pesos colombianos, sin decimales
-  category    String         @db.VarChar(40) // agrupación propia del negocio: "Portátiles", "Bebidas"...
-  createdAt   DateTime       @default(now()) @map("created_at")
-  updatedAt   DateTime       @updatedAt @map("updated_at")
+  type        ProductType    @default(PRODUCT) @map("tipo")
+  name        String         @map("nombre") @db.VarChar(80)
+  description String         @default("") @map("descripcion") @db.VarChar(500)
+  price       Decimal        @map("precio") @db.Decimal(12, 0) // pesos colombianos, sin decimales
+  category    String         @map("categoria") @db.VarChar(40) // agrupación propia del negocio: "Portátiles", "Bebidas"...
+  createdAt   DateTime       @default(now()) @map("creado_en")
+  updatedAt   DateTime       @updatedAt @map("actualizado_en")
   images      ProductImage[]
 
   @@index([businessId, createdAt])
-  @@map("products")
+  @@map("productos")
 }
 
+/// El orden de las fotos es el orden en que se guardan (id ascendente): la primera es la portada.
 model ProductImage {
-  id        String  @id @default(uuid()) @db.Uuid
-  productId String  @map("product_id") @db.Uuid
+  id        Int     @id @default(autoincrement())
+  productId String  @map("producto_id") @db.Uuid
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   url       String  @db.Text
-  position  Int     @db.SmallInt // 0 = portada
 
-  @@unique([productId, position])
-  @@map("product_images")
+  @@index([productId])
+  @@map("imagenes_producto")
 }

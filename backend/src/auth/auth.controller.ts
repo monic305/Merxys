@@ -29,9 +29,9 @@ export class AuthController {
     return this.auth.login(body);
   }
 
-  /** GET /api/auth/me → usuario de la sesión actual (valida el token). */
+  /** GET /api/auth/me → usuario de la sesión actual, con su foto de perfil (valida el token). */
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
-    return user;
+    return this.auth.me(user.id);
   }
 }

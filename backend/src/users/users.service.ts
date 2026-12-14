@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
-import { authUserSelect, toAuthUser } from '../auth/auth-user.js';
+import { profileSelect, toProfile } from '../auth/auth-user.js';
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { ChangePasswordDto, UpdateProfileDto } from './users.schemas.js';
@@ -9,11 +9,11 @@ import type { ChangePasswordDto, UpdateProfileDto } from './users.schemas.js';
 export class UsersService {
   constructor(private readonly prisma: PrismaService, private readonly hasher: PasswordHasher) {}
 
-  /** Actualiza nombre y/o correo del usuario autenticado (nunca de otro: el id sale del token). */
+  /** Actualiza nombre, correo y/o foto del usuario autenticado (nunca de otro: el id sale del token). */
   async updateProfile(userId: string, dto: UpdateProfileDto) {
     try {
-      const user = await this.prisma.user.update({ where: { id: userId }, data: dto, select: authUserSelect });
-      return toAuthUser(user);
+      const user = await this.prisma.user.update({ where: { id: userId }, data: dto, select: profileSelect });
+      return toProfile(user);
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException('Ese correo ya está en uso');
       throw error;

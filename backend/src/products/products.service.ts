@@ -26,7 +26,7 @@ export class ProductsService {
     const { photos, ...data } = dto;
     this.assertPhotos(photos, []);
     const product = await this.prisma.product.create({
-      data: { ...data, businessId, images: { create: photos.map((url, position) => ({ url, position })) } },
+      data: { ...data, businessId, images: { create: photos.map((url) => ({ url })) } },
       select: productSelect,
     });
     return toProduct(product);
@@ -44,7 +44,7 @@ export class ProductsService {
     const product = await this.prisma.$transaction(async (tx) => {
       if (photos) {
         await tx.productImage.deleteMany({ where: { productId: id } });
-        await tx.productImage.createMany({ data: photos.map((url, position) => ({ productId: id, url, position })) });
+        await tx.productImage.createMany({ data: photos.map((url) => ({ productId: id, url })) });
       }
       return tx.product.update({ where: { id }, data, select: productSelect });
     });

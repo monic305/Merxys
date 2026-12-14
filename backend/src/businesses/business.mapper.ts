@@ -7,7 +7,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 
 const productSelect = {
   id: true, type: true, name: true, description: true, price: true, category: true, createdAt: true,
-  images: { select: { url: true }, orderBy: { position: 'asc' } },
+  images: { select: { url: true }, orderBy: { id: 'asc' } }, // orden de guardado: la primera es la portada
 } satisfies Prisma.ProductSelect;
 
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
@@ -63,7 +63,7 @@ export function toPublicBusiness(b: PublicBusinessRow) {
 export const privateBusinessSelect = {
   ...publicBusinessSelect,
   nit: true, createdAt: true, updatedAt: true,
-  owner: { select: { id: true, name: true, email: true, documentNumber: true, status: true } },
+  owner: { select: { id: true, name: true, email: true, documentNumber: true, role: true, status: true } },
 } satisfies Prisma.BusinessSelect;
 
 type PrivateBusinessRow = Prisma.BusinessGetPayload<{ select: typeof privateBusinessSelect }>;
@@ -72,7 +72,7 @@ export function toPrivateBusiness(b: PrivateBusinessRow) {
   return {
     ...toPublicBusiness(b),
     nit: b.nit,
-    owner: { id: b.owner.id, name: b.owner.name, email: b.owner.email, documentNumber: b.owner.documentNumber, status: b.owner.status },
+    owner: { id: b.owner.id, name: b.owner.name, email: b.owner.email, documentNumber: b.owner.documentNumber, role: b.owner.role, status: b.owner.status },
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
   };

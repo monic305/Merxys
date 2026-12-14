@@ -4,19 +4,39 @@
    ============================================================ */
 'use strict';
 
-const state = { q: '', cat: '', city: '' };
+// place: 'd:15' (todo un departamento) o 'm:15759' (un municipio), códigos DIVIPOLA
+const state = { q: '', cat: '', place: '' };
+const placeNames = new Map(); // 'm:15759' -> 'Sogamoso'
+
+/** Filtro de ubicación: departamentos y municipios que tienen negocios publicados. */
+async function loadPlaces() {
+  try {
+    const deps = await Store.places();
+    const html = deps.map(d => {
+      placeNames.set('d:' + d.code, d.name);
+      d.municipalities.forEach(m => placeNames.set('m:' + m.code, m.name));
+      return `<optgroup label="${esc(d.name)}">
+        <option value="d:${d.code}">Todo ${esc(d.name)}</option>
+        ${d.municipalities.map(m => `<option value="m:${m.code}">${esc(m.name)}</option>`).join('')}
+      </optgroup>`;
+    }).join('');
+    for (const form of [$('#searchHome'), $('#searchTop')]) {
+      form.elements.place.insertAdjacentHTML('beforeend', html);
+      form.elements.place.value = state.place;
+    }
+  } catch { /* sin conexión: se puede buscar en toda Colombia */ }
+}
 
 /* ---------- Construcción de la interfaz ---------- */
 function searchboxHTML(compact) {
-  const cities = Store.cities().map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
   return `
     <span class="sb-ico">${icon('search', compact ? 18 : 20)}</span>
     <input class="sb-input" type="search" name="q" aria-label="¿Qué estás buscando?"
       placeholder="${compact ? 'Buscar en Merxys' : 'Busca “comida en Sogamoso”, portátiles, veterinarias…'}">
     <button type="button" class="sb-clear" aria-label="Borrar búsqueda" hidden>${icon('x', 18)}</button>
     <span class="sb-sep"></span>
-    <label class="sb-place" title="Municipio">${icon('pin', 18)}
-      <select name="city" aria-label="Municipio"><option value="">Toda Colombia</option>${cities}</select>
+    <label class="sb-place" title="Ubicación">${icon('pin', 18)}
+      <select name="place" aria-label="Departamento o municipio"><option value="">Toda Colombia</option></select>
     </label>
     <button class="sb-go" aria-label="Buscar">${icon(compact ? 'search' : 'arrowRight', 18)}</button>`;
 }
@@ -27,12 +47,12 @@ function setupSearchbox(form, compact) {
   const sync = () => { clear.hidden = !input.value; };
   input.addEventListener('input', sync);
   clear.onclick = () => { input.value = ''; sync(); input.focus(); };
-  form.elements.city.onchange = () => { if (!compact && !input.value.trim()) return; form.requestSubmit(); };
+  form.elements.place.onchange = () => { if (!compact && !input.value.trim()) return; form.requestSubmit(); };
   form.onsubmit = e => {
     e.preventDefault();
-    const q = input.value.trim(), city = form.elements.city.value;
-    if (!q && !city && !state.cat && !compact) { input.focus(); return; }
-    go({ q, city, cat: compact ? state.cat : '' });
+    const q = input.value.trim(), place = form.elements.place.value;
+    if (!q && !place && !state.cat && !compact) { input.focus(); return; }
+    go({ q, place, cat: compact ? state.cat : '' });
   };
 }
 
@@ -52,15 +72,14 @@ function renderAuthLinks() {
 function renderHome() {
   const tips = ['comida en Sogamoso', 'portátiles', 'veterinaria', 'ferretería en Sogamoso', 'barbería en Duitama'];
   $('#suggest').innerHTML = tips.map(t => `<button class="suggest-item" data-q="${esc(t)}">${icon('search', 14)}${esc(t)}</button>`).join('');
-  $$('#suggest [data-q]').forEach(b => b.onclick = () => go({ q: b.dataset.q, cat: '', city: '' }));
+  $$('#suggest [data-q]').forEach(b => b.onclick = () => go({ q: b.dataset.q, cat: '', place: '' }));
 
-  const counts = Store.stats().porCategoria;
-  $('#shortcuts').innerHTML = counts.map(c => `
+  $('#shortcuts').innerHTML = Store.categories.map(c => `
     <button class="shortcut" data-cat="${c.id}">
       <span class="shortcut-ico">${icon(c.icon, 22)}</span>
       <span class="shortcut-name">${esc(c.name)}</span>
     </button>`).join('');
-  $$('#shortcuts [data-cat]').forEach(b => b.onclick = () => go({ q: '', cat: b.dataset.cat, city: '' }));
+  $$('#shortcuts [data-cat]').forEach(b => b.onclick = () => go({ q: '', cat: b.dataset.cat, place: '' }));
 }
 
 /* ---------- Navegación con URL compartible ---------- */
@@ -69,7 +88,7 @@ function go(next, replace) {
   const p = new URLSearchParams();
   if (state.q) p.set('q', state.q);
   if (state.cat) p.set('cat', state.cat);
-  if (state.city) p.set('ciudad', state.city);
+  if (state.place) p.set('lugar', state.place);
   const url = p.toString() ? '?' + p : location.pathname;
   history[replace ? 'replaceState' : 'pushState'](null, '', url);
   render();
@@ -78,38 +97,62 @@ function readURL() {
   const p = new URLSearchParams(location.search);
   state.q = p.get('q') || '';
   state.cat = p.get('cat') || '';
-  state.city = p.get('ciudad') || '';
+  state.place = /^(d:\d{2}|m:\d{5})$/.test(p.get('lugar') || '') ? p.get('lugar') : '';
 }
 
 /* ---------- Resultados ---------- */
-function render() {
-  const searching = !!(state.q || state.cat || state.city);
+let lastRequest = 0; // descarta respuestas viejas si el usuario busca de nuevo antes de que lleguen
+
+async function render() {
+  const searching = !!(state.q || state.cat || state.place);
   document.body.classList.toggle('is-searching', searching);
   $('#home').hidden = searching;
   $('#results').hidden = !searching;
   for (const form of [$('#searchHome'), $('#searchTop')]) {
     form.elements.q.value = state.q;
-    form.elements.city.value = state.city;
+    form.elements.place.value = state.place;
     $('.sb-clear', form).hidden = !state.q;
   }
   if (!searching) { document.title = 'Merxys · Encuentra negocios cerca de ti'; return; }
 
-  document.title = `${state.q || Store.category(state.cat)?.name || state.city} · Merxys`;
+  const placeName = placeNames.get(state.place) || '';
+  document.title = `${state.q || Store.category(state.cat)?.name || placeName} · Merxys`;
+  const request = ++lastRequest;
+  $('#resultsMeta').textContent = 'Buscando…';
 
-  // Pestañas de categoría tipo "Todo / Imágenes / Noticias"
-  const all = Store.search(state.q, { city: state.city });
+  let data;
+  try {
+    const [kind, code] = state.place.split(':');
+    data = await Store.search(state.q, {
+      departmentCode: kind === 'd' ? code : undefined,
+      municipalityCode: kind === 'm' ? code : undefined,
+      categoryId: state.cat || undefined
+    });
+  } catch (e) {
+    if (request !== lastRequest) return;
+    $('#tabs').innerHTML = '';
+    $('#resultsMeta').textContent = '';
+    $('#resultsList').innerHTML = `<div class="empty"><div class="empty-ico">${icon('alert', 26)}</div><h3>No pudimos buscar</h3><p>${esc(e.message)}</p></div>`;
+    return;
+  }
+  if (request !== lastRequest) return;
+
+  // Pestañas de categoría tipo "Todo / Imágenes / Noticias" (conteos calculados por la API)
+  const counts = data.categoryCounts;
+  const totalAll = Object.values(counts).reduce((a, b) => a + b, 0);
   const tabs = [{ id: '', name: 'Todo', icon: 'search' }, ...Store.categories];
   $('#tabs').innerHTML = `<div class="tabs-inner">${tabs.map(t => {
-    const n = t.id ? all.filter(r => r.business.category === t.id).length : all.length;
+    const n = t.id ? counts[t.id] || 0 : totalAll;
     if (t.id && !n && t.id !== state.cat) return '';
     return `<button class="tab${state.cat === t.id ? ' active' : ''}" data-cat="${t.id}">${icon(t.icon, 16)}${esc(t.name)}${t.id ? `<small>${n}</small>` : ''}</button>`;
   }).join('')}</div>`;
   $$('#tabs [data-cat]').forEach(b => b.onclick = () => go({ cat: b.dataset.cat }));
 
-  const results = state.cat ? all.filter(r => r.business.category === state.cat) : all;
-  const where = state.city ? ` en <b>${esc(state.city)}</b>` : '';
+  const results = data.results;
+  const whereName = placeName || data.place; // filtro elegido o lugar escrito ("comida en Sogamoso")
+  const where = whereName ? ` en <b>${esc(whereName)}</b>` : '';
   const what = state.q ? ` para <b>“${esc(state.q)}”</b>` : state.cat ? ` en <b>${esc(Store.category(state.cat).name)}</b>` : '';
-  $('#resultsMeta').innerHTML = `${results.length} ${results.length === 1 ? 'negocio encontrado' : 'negocios encontrados'}${what}${where}`;
+  $('#resultsMeta').innerHTML = `${data.total} ${data.total === 1 ? 'negocio encontrado' : 'negocios encontrados'}${what}${where}`;
 
   if (!results.length) {
     $('#resultsList').innerHTML = `<div class="empty">
@@ -117,12 +160,12 @@ function render() {
       <h3>No encontramos resultados</h3>
       <p>Prueba con otra palabra, revisa la ortografía o busca en toda Colombia.</p>
       <button class="btn btn-soft" id="clearSearch">Limpiar búsqueda</button></div>`;
-    $('#clearSearch').onclick = () => go({ q: '', cat: '', city: '' });
+    $('#clearSearch').onclick = () => go({ q: '', cat: '', place: '' });
     return;
   }
 
-  $('#resultsList').innerHTML = results.map(({ business: b, category: c, products, matched }) => {
-    const shown = (matched.length ? matched : products).slice(0, 3);
+  $('#resultsList').innerHTML = results.map(({ business: b, category: c, products, matched, productCount }) => {
+    const shown = products; // la API ya ordena primero los productos que coinciden (máx. 3)
     return `
     <article class="result">
       ${avatar(b, 44)}
@@ -135,7 +178,7 @@ function render() {
         </div>
         <h3><button class="result-title" data-open="${b.id}">${esc(b.name)}</button></h3>
         <p class="result-desc">${esc(b.description)}</p>
-        ${shown.length ? `<div class="result-products">${shown.map(p => `<span class="pchip${matched.includes(p) ? ' hit' : ''}">${esc(p.name)} <b>${formatCOP(p.price)}</b></span>`).join('')}${products.length > shown.length ? `<span class="pchip more">+${products.length - shown.length}</span>` : ''}</div>` : ''}
+        ${shown.length ? `<div class="result-products">${shown.map(p => `<span class="pchip${matched.includes(p) ? ' hit' : ''}">${esc(p.name)} <b>${formatCOP(p.price)}</b></span>`).join('')}${productCount > shown.length ? `<span class="pchip more">+${productCount - shown.length}</span>` : ''}</div>` : ''}
         <div class="result-links">
           <a href="tel:+57${esc(b.phone)}">${icon('phone', 15)}Llamar</a>
           <span>${icon('pin', 15)}${esc(b.address)}</span>
@@ -173,12 +216,12 @@ function wireGalleries(root) {
   });
 }
 
-function openBusiness(id) {
-  const b = Store.business(id);
-  // Solo negocios verificados; el dueño puede previsualizar el suyo aunque esté en revisión
-  if (!b || (b.status !== 'verificado' && Store.session()?.id !== b.ownerId)) return;
+async function openBusiness(id) {
+  // La API solo entrega negocios verificados (o el propio, si el dueño tiene sesión)
+  let b, products;
+  try { ({ business: b, products } = await Store.business(id)); }
+  catch (e) { toast(e.status === 404 ? 'Este negocio no está disponible' : e.message, 'bad'); return; }
   const c = Store.category(b.category);
-  const products = Store.products(b.id);
   const types = [...new Set(products.map(p => p.category || 'General'))];
   const wa = '57' + String(b.phone).replace(/\D/g, '');
 
@@ -192,7 +235,7 @@ function openBusiness(id) {
           <div>
             <span class="result-cat">${icon(c.icon, 14)}${esc(c.name)}</span>
             <h2>${esc(b.name)}</h2>
-            <p class="muted">${esc(b.city)}, ${esc(b.dept)} <span class="verified">${icon('shield', 14)}Verificado</span></p>
+            <p class="muted">${esc(b.city)}, ${esc(b.dept)} ${b.status === 'verificado' ? `<span class="verified">${icon('shield', 14)}Verificado</span>` : badge(b.status)}</p>
           </div>
         </header>
         <p class="biz-desc">${esc(b.description)}</p>
@@ -233,6 +276,7 @@ renderAuthLinks();
 renderHome();
 readURL();
 render();
+loadPlaces();
 window.addEventListener('popstate', () => { readURL(); render(); });
 window.addEventListener('scroll', () => $('#topnav').classList.toggle('scrolled', scrollY > 4), { passive: true });
 

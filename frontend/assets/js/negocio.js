@@ -22,10 +22,11 @@ function startOwner() {
   const ui = { q: '' };
   const MAX_PHOTOS = 8;
 
-  const biz = () => Store.businessOf(me);
-  if (!biz()) { Store.logout(); location.replace('login.html'); return; }
-
-  const products = () => Store.products(biz().id);
+  // Copia local de los datos del servidor; se recarga en cada navegación y después de cada cambio.
+  let business = null, productList = [];
+  const reload = async () => { [business, productList] = await Promise.all([Store.myBusiness(), Store.myProducts()]); };
+  const biz = () => business;
+  const products = () => productList;
   const typeOf = p => p.category || 'General';
   /** [[categoría, cantidad], …] ordenado alfabéticamente */
   const types = () => [...products().reduce((m, p) => m.set(typeOf(p), (m.get(typeOf(p)) || 0) + 1), new Map())]
@@ -49,12 +50,22 @@ function startOwner() {
   });
 
   let paintGrid = null;
+  let routeId = 0;
   route();
 
   /* ---------- Enrutador ---------- */
-  function route() {
-    // Si el administrador bloqueó la cuenta mientras estaba abierta la sesión
-    if (!Store.guard('owner')) return;
+  async function route() {
+    const id = ++routeId;
+    try {
+      // Si el administrador bloqueó la cuenta, la API responde 403 y store.js lleva al login con el aviso.
+      await reload();
+    } catch (e) {
+      if (id !== routeId) return;
+      view.innerHTML = `<div class="empty"><div class="empty-ico">${icon('alert', 24)}</div><h3>No pudimos cargar tu negocio</h3><p>${esc(e.message)}</p><button class="btn btn-soft" id="retry">Reintentar</button></div>`;
+      $('#retry').onclick = route;
+      return;
+    }
+    if (id !== routeId) return;
     const [sec, arg] = parse();
     paintGrid = null;
     renderNav();
@@ -122,7 +133,7 @@ function startOwner() {
     view.innerHTML = `
       ${statusBanner(true)}
       <div class="page-head">
-        <div><h1>Hola, ${esc(b.owner.split(' ')[0])}</h1><p>${esc(b.name)} · ${esc(c.name)} en ${esc(b.city)}</p></div>
+        <div><h1>Hola, ${esc(b.ownerKind === 'juridica' ? b.name : b.owner.split(' ')[0])}</h1><p>${esc(b.name)} · ${esc(c.name)} en ${esc(b.city)}</p></div>
         <div class="actions">
           <a class="btn btn-soft" href="#/perfil">${icon('edit', 17)}Editar perfil</a>
         </div>
@@ -302,7 +313,7 @@ function startOwner() {
       primary: 'Eliminar'
     });
     if (!ok) return;
-    Store.deleteProduct(id);
+    try { await Store.deleteProduct(id); } catch (e) { toast(e.message, 'bad'); return; }
     toast('Producto eliminado');
     route();
   }
@@ -319,12 +330,14 @@ function startOwner() {
     });
     const form = $('#renameForm', d);
     form.elements.name.select();
-    form.onsubmit = e => {
+    form.onsubmit = async e => {
       e.preventDefault();
       const name = form.elements.name.value.trim();
       if (!name) { $('.form-error', form).textContent = 'Escribe un nombre.'; return; }
       const final = types().map(([n]) => n).find(n => Store.norm(n) === Store.norm(name)) || capitalize(name);
-      list.forEach(p => Store.saveProduct({ ...p, category: final }));
+      try {
+        for (const p of list) await Store.saveProduct({ id: p.id, category: final });
+      } catch (e2) { $('.form-error', form).textContent = e2.message; return; }
       Modal.close();
       toast(`Categoría renombrada a “${final}”`);
       go(typeHref(final));
@@ -457,7 +470,7 @@ function startOwner() {
     (p ? f.name : drop).focus();
 
     /* Guardar */
-    form.onsubmit = e => {
+    form.onsubmit = async e => {
       e.preventDefault();
       err.textContent = '';
       const name = f.name.value.trim();
@@ -469,8 +482,14 @@ function startOwner() {
       if (!category) { err.textContent = 'Elige o escribe una categoría para organizar tu catálogo.'; return f.category.focus(); }
       category = existing.find(n => Store.norm(n) === Store.norm(category)) || capitalize(category);
 
-      const ok = Store.saveProduct({ ...(p ? { id: p.id } : {}), businessId: b.id, name, price, category, description, photos });
-      if (!ok) { err.textContent = 'No hay espacio para guardar tantas fotos en este navegador. Quita algunas o usa imágenes más livianas.'; return; }
+      const submit = $('[form=productForm][type=submit]', d);
+      submit.disabled = true;
+      try {
+        await Store.saveProduct({ ...(p ? { id: p.id } : {}), name, price, category, description, photos });
+      } catch (e2) {
+        err.textContent = e2.status === 413 ? 'Las fotos pesan demasiado. Quita algunas o usa imágenes más livianas.' : e2.message;
+        return;
+      } finally { submit.disabled = false; }
       Modal.close();
       toast(p ? 'Producto actualizado' : 'Producto publicado');
       const [sec] = parse();
@@ -491,6 +510,7 @@ function startOwner() {
     const b = biz();
     const c = Store.category(b.category);
     const opt = (value, label, current) => `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(label)}</option>`;
+    const juridica = b.ownerKind === 'juridica'; // persona jurídica: razón social + NIT; natural: nombre completo + cédula
 
     view.innerHTML = `
       ${statusBanner(false)}
@@ -531,7 +551,7 @@ function startOwner() {
             <h3>Información del negocio</h3><p>Explica qué vendes y qué servicios ofreces: así te encuentran más fácil.</p>
             <div class="stack">
               <div class="grid-2">
-                <label class="field"><span>Nombre del negocio</span><input class="input" name="name" required maxlength="75" value="${esc(b.name)}"></label>
+                <label class="field"><span>${juridica ? 'Nombre comercial' : 'Nombre del negocio'}</span><input class="input" name="name" required maxlength="75" value="${esc(b.name)}"></label>
                 <label class="field"><span>Tipo de negocio</span><select class="select" name="category" required>${Store.categories.map(x => opt(x.id, x.name, b.category)).join('')}</select></label>
               </div>
               <label class="field"><span>Descripción</span><textarea class="textarea" name="description" required maxlength="400">${esc(b.description)}</textarea><small class="counter"></small></label>
@@ -540,9 +560,9 @@ function startOwner() {
           </div>
 
           <div class="form-section">
-            <h3>Propietario y contacto</h3><p>Tus clientes podrán llamarte o escribirte. Con este correo también inicias sesión.</p>
+            <h3>${juridica ? 'Empresa y contacto' : 'Propietario y contacto'}</h3><p>Tus clientes podrán llamarte o escribirte. Con este correo también inicias sesión.</p>
             <div class="stack">
-              <label class="field"><span>Nombre del propietario</span><input class="input" name="owner" required maxlength="80" value="${esc(b.owner)}"></label>
+              <label class="field"><span>${juridica ? 'Razón social' : 'Nombre completo'}</span><input class="input" name="owner" required maxlength="${juridica ? 120 : 80}" value="${esc(b.owner)}"></label>
               <div class="grid-2">
                 <label class="field"><span>Correo electrónico</span><input class="input" type="email" name="email" required maxlength="120" value="${esc(b.email)}"></label>
                 <label class="field"><span>Celular</span><input class="input" type="tel" name="phone" inputmode="numeric" required maxlength="10" value="${esc(b.phone)}"></label>
@@ -554,8 +574,8 @@ function startOwner() {
             <h3>Ubicación</h3><p>Dónde pueden encontrarte.</p>
             <div class="stack">
               <div class="grid-2">
-                <label class="field"><span>Departamento</span><select class="select" name="dept" required>${Store.departments.map(x => opt(x, x, b.dept)).join('')}</select></label>
-                <label class="field"><span>Municipio</span><input class="input" name="city" required maxlength="55" value="${esc(b.city)}"></label>
+                <label class="field"><span>Departamento</span><select class="select" name="departmentCode" required>${opt(b.departmentCode, b.dept, b.departmentCode)}</select></label>
+                <label class="field"><span>Municipio</span><select class="select" name="municipalityCode" required>${opt(b.municipalityCode, b.city, b.municipalityCode)}</select></label>
               </div>
               <label class="field"><span>Dirección</span><input class="input" name="address" required maxlength="100" value="${esc(b.address)}"></label>
             </div>
@@ -563,12 +583,10 @@ function startOwner() {
 
           <div class="form-section">
             <h3>Datos legales</h3>
-            <p>Por seguridad, el NIT y la cédula no se pueden modificar. Si hay un error, escríbenos a <a class="red" href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
+            <p>Registrado como <b>${juridica ? 'persona jurídica' : 'persona natural'}</b>. Por seguridad, ${juridica ? 'el NIT no se puede modificar' : 'la cédula no se puede modificar'}. Si hay un error, escríbenos a <a class="red" href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
             <div class="grid-2">
-              <label class="field"><span>NIT</span>
-                <div class="input-wrap locked"><input class="input" value="${esc(b.nit)}" readonly aria-readonly="true" title="Dato protegido"><span class="lock-ico">${icon('lock', 16)}</span></div></label>
-              <label class="field"><span>Cédula del propietario</span>
-                <div class="input-wrap locked"><input class="input" value="${esc(b.cedula)}" readonly aria-readonly="true" title="Dato protegido"><span class="lock-ico">${icon('lock', 16)}</span></div></label>
+              <label class="field"><span>${juridica ? 'NIT' : 'Cédula'}</span>
+                <div class="input-wrap locked"><input class="input" value="${esc(juridica ? b.nit : b.cedula)}" readonly aria-readonly="true" title="Dato protegido"><span class="lock-ico">${icon('lock', 16)}</span></div></label>
             </div>
           </div>
 
@@ -586,40 +604,66 @@ function startOwner() {
     const counter = $('.counter', form);
     const count = () => counter.textContent = `${f.description.value.length}/400`;
     f.description.addEventListener('input', count);
-    form.addEventListener('reset', () => setTimeout(count));
+    form.addEventListener('reset', () => setTimeout(() => { count(); loadMunicipalities(b.municipalityCode); }));
     count();
 
+    /* Ubicación: departamentos y solo los municipios del departamento elegido (API) */
+    const loadMunicipalities = async selected => {
+      f.municipalityCode.disabled = true;
+      try {
+        const muns = await Store.municipalities(f.departmentCode.value);
+        f.municipalityCode.innerHTML = `<option value="">Selecciona</option>` + muns.map(m => opt(m.code, m.name, selected)).join('');
+        f.municipalityCode.disabled = false;
+      } catch { toast('No pudimos cargar los municipios', 'bad'); }
+    };
+    Store.departments().then(deps => {
+      f.departmentCode.innerHTML = deps.map(d => opt(d.code, d.name, b.departmentCode)).join('');
+      loadMunicipalities(b.municipalityCode);
+    }).catch(() => toast('No pudimos cargar los departamentos', 'bad'));
+    f.departmentCode.onchange = () => loadMunicipalities('');
+
     /* Logo: se guarda al instante */
+    const saveLogo = async (logoUrl, okMessage) => {
+      try { await Store.updateMyBusiness({ logoUrl }); toast(okMessage); route(); }
+      catch (e) { toast(e.status === 413 ? 'El logo pesa demasiado: usa una imagen más liviana' : e.message, 'bad'); }
+    };
     const logoFile = $('#logoFile');
     $('#logoUp').onclick = () => logoFile.click();
     logoFile.onchange = async () => {
       const file = logoFile.files[0];
       logoFile.value = '';
       if (!file) return;
-      try {
-        const logo = await readImage(file, 400, .85);
-        const prev = biz().logo;
-        if (!Store.updateBusiness(b.id, { logo })) { biz().logo = prev; return toast('No se pudo guardar el logo: usa una imagen más liviana', 'bad'); }
-        toast('Logo actualizado');
-        route();
-      } catch { toast('Ese archivo no es una imagen válida', 'bad'); }
+      let logo;
+      try { logo = await readImage(file, 400, .85); } catch { return toast('Ese archivo no es una imagen válida', 'bad'); }
+      saveLogo(logo, 'Logo actualizado');
     };
-    $('#logoRm')?.addEventListener('click', () => { Store.updateBusiness(b.id, { logo: null }); toast('Logo eliminado'); route(); });
+    $('#logoRm')?.addEventListener('click', () => saveLogo(null, 'Logo eliminado'));
 
-    /* Guardar datos (nunca NIT ni cédula) */
-    form.onsubmit = e => {
+    /* Guardar datos (nunca NIT ni cédula: la API también lo impide) */
+    form.onsubmit = async e => {
       e.preventDefault();
       err.textContent = '';
       const data = {};
-      for (const k of ['name', 'category', 'description', 'hours', 'owner', 'email', 'phone', 'dept', 'city', 'address']) data[k] = f[k].value.trim();
-      for (const k of ['name', 'description', 'owner', 'email', 'phone', 'city', 'address']) {
+      for (const k of ['name', 'category', 'description', 'hours', 'owner', 'email', 'phone', 'departmentCode', 'municipalityCode', 'address']) data[k] = f[k].value.trim();
+      for (const k of ['name', 'description', 'owner', 'email', 'phone', 'municipalityCode', 'address']) {
         if (!data[k]) { err.textContent = `Completa: ${f[k].closest('.field').querySelector('span').textContent}.`; return f[k].focus(); }
       }
       if (!f.email.checkValidity()) { err.textContent = 'Escribe un correo válido.'; return f.email.focus(); }
       if (!/^3\d{9}$/.test(data.phone)) { err.textContent = 'Escribe un celular colombiano de 10 dígitos.'; return f.phone.focus(); }
-      const res = Store.updateUser(me.id, { email: data.email, name: data.owner });
-      if (res?.error) { err.textContent = res.error; return f.email.focus(); }
-      if (!Store.updateBusiness(b.id, data)) { err.textContent = 'No se pudieron guardar los cambios. Inténtalo de nuevo.'; return; }
+
+      const submit = $('.form-bar .btn-primary', form);
+      submit.disabled = true;
+      try {
+        // Propietario y correo de acceso pertenecen a la cuenta; el resto, al negocio.
+        if (data.owner !== b.owner || data.email !== b.email) await Store.updateProfile({ name: data.owner, email: data.email });
+        await Store.updateMyBusiness({
+          name: data.name, categoryId: data.category, description: data.description, hours: data.hours,
+          phone: data.phone, departmentCode: data.departmentCode, municipalityCode: data.municipalityCode, address: data.address
+        });
+      } catch (e2) {
+        err.textContent = e2.message;
+        return;
+      } finally { submit.disabled = false; }
       toast('Perfil actualizado');
       route();
     };

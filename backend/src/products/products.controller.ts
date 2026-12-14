@@ -1,13 +1,13 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import type { AuthUser } from '../auth/auth-user.js';
-import { RequireRole } from '../auth/roles.guard.js';
+import { OWNER_ROLES, RequireRole } from '../auth/roles.guard.js';
 import { uuidSchema } from '../common/schemas.js';
 import { createProductSchema, updateProductSchema, type CreateProductDto, type UpdateProductDto } from './products.schemas.js';
 import { ProductsService } from './products.service.js';
 
 /** CRUD de productos y servicios del negocio propio: /api/my-business/products */
-@RequireRole('OWNER')
+@RequireRole(...OWNER_ROLES)
 @Controller('my-business/products')
 export class ProductsController {
   constructor(private readonly products: ProductsService) {}

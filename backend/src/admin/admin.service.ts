@@ -18,11 +18,14 @@ export class AdminService {
   constructor(private readonly prisma: PrismaService) {}
 
   async stats() {
-    const [byStatus, byCategory, categories, byMunicipality] = await Promise.all([
+    const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+    const [byStatus, byCategory, categories, byMunicipality, newThisWeek, oldestPending] = await Promise.all([
       this.prisma.business.groupBy({ by: ['status'], _count: true }),
       this.prisma.business.groupBy({ by: ['categoryId', 'status'], _count: true }),
       this.prisma.category.findMany({ select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } }),
       this.prisma.business.groupBy({ by: ['municipalityCode'], _count: true, orderBy: { _count: { municipalityCode: 'desc' } }, take: 8 }),
+      this.prisma.business.count({ where: { createdAt: { gte: weekAgo } } }),
+      this.prisma.business.findFirst({ where: { status: 'PENDING' }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
     ]);
     const count = (s: BusinessStatus) => byStatus.find((g) => g.status === s)?._count ?? 0;
     const names = await this.prisma.municipality.findMany({
@@ -35,6 +38,8 @@ export class AdminService {
       verified: count('VERIFIED'),
       pending: count('PENDING'),
       rejected: count('REJECTED'),
+      newThisWeek,
+      oldestPendingAt: oldestPending?.createdAt ?? null,
       byCategory: categories.map((c) => {
         const rows = byCategory.filter((g) => g.categoryId === c.id);
         return { ...c, total: rows.reduce((s, g) => s + g._count, 0), pending: rows.find((g) => g.status === 'PENDING')?._count ?? 0 };

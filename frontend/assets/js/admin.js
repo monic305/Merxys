@@ -37,22 +37,35 @@ function startAdmin() {
     else refreshTable?.();
   });
 
+  let stats = null;     // estadísticas de la API (se recargan en cada cambio de vista)
+  let routeId = 0;      // descarta vistas viejas si el usuario navega antes de que respondan
   route();
 
   /* ---------- Enrutador ---------- */
-  function route() {
+  async function route() {
     const [sec, arg] = parse();
+    const id = ++routeId;
     refreshTable = null;
-    renderNav();
-    const views = {
-      resumen: viewHome,
-      verificacion: () => viewList({ mode: 'verificacion' }),
-      negocios: () => viewList({}),
-      bloqueados: () => viewList({ mode: 'bloqueados' }),
-      categoria: () => viewList({ category: arg }),
-      perfil: viewProfile
-    };
-    (views[sec] || viewHome)();
+    try {
+      stats = await Store.stats();
+      if (id !== routeId) return;
+      renderNav();
+      const views = {
+        resumen: viewHome,
+        verificacion: id => viewList({ mode: 'verificacion' }, id),
+        negocios: id => viewList({}, id),
+        bloqueados: id => viewList({ mode: 'bloqueados' }, id),
+        categoria: id => viewList({ category: arg }, id),
+        perfil: viewProfile
+      };
+      await (views[sec] || viewHome)(id);
+      if (id !== routeId) return;
+    } catch (e) {
+      if (id !== routeId) return;
+      view.innerHTML = `<div class="empty"><div class="empty-ico">${icon('alert', 24)}</div><h3>No pudimos cargar la información</h3><p>${esc(e.message)}</p><button class="btn btn-soft" id="retry">Reintentar</button></div>`;
+      $('#retry').onclick = route;
+      return;
+    }
     $$('[data-view]', view).forEach(b => b.onclick = () => openBusiness(b.dataset.view));
     replayEnter(view);
     window.scrollTo(0, 0);
@@ -60,7 +73,7 @@ function startAdmin() {
 
   /* ---------- Menú lateral ---------- */
   function renderNav() {
-    const s = Store.stats();
+    const s = stats;
     renderSideNav($('#sideNav'), [
       { items: [
         { href: '#/resumen', icon: 'grid', label: 'Resumen' },
@@ -77,7 +90,7 @@ function startAdmin() {
     const u = Store.session();
     $('#sideFoot').innerHTML = `
       <a class="side-user" href="#/perfil">
-        <span class="avatar avatar-text" style="--s:36px">${esc(initials(u.name))}</span>
+        ${avatar({ name: u.name, logo: u.avatar }, 36)}
         <div><b>${esc(u.name)}</b><small>${esc(u.email)}</small></div>
       </a>
       <button class="icon-btn" id="logout" title="Cerrar sesión" aria-label="Cerrar sesión">${icon('logout', 18)}</button>`;
@@ -85,23 +98,21 @@ function startAdmin() {
   }
 
   /* ---------- Resumen ---------- */
-  function viewHome() {
-    const s = Store.stats();
-    const all = Store.businesses();
-    const pending = Store.businesses({ status: 'pendiente' });
-    const week = all.filter(b => Date.now() - new Date(b.createdAt) < 7 * 864e5).length;
+  async function viewHome(id) {
+    const s = stats;
+    const pending = await Store.adminBusinesses({ status: 'pendiente' });
+    if (id !== routeId) return;
+    const week = s.nuevosSemana;
     const pct = s.total ? Math.round(s.verificados / s.total * 100) : 0;
     const max = Math.max(1, ...s.porCategoria.map(c => c.total));
-    const cities = Object.entries(all.reduce((m, b) => (m[b.city] = (m[b.city] || 0) + 1, m), {}))
-      .sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const cities = s.municipios.slice(0, 6).map(m => [m.name, m.total]);
     const cmax = cities[0]?.[1] || 1;
-    const oldest = pending[pending.length - 1];
     const today = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
     view.innerHTML = `
       <div class="page-head">
-        <div><h1>Hola, ${esc(Store.session().name.split(' ')[0])}</h1><p>Así está el directorio hoy, ${today}.</p></div>
+        <div><h1>Hola, ${esc((Store.session()?.name || '').split(' ')[0])}</h1><p>Así está el directorio hoy, ${today}.</p></div>
         <div class="actions">
           ${s.pendientes ? `<a class="btn btn-primary" href="#/verificacion">${icon('inbox', 18)}Revisar ${plural(s.pendientes, 'pendiente', 'pendientes')}</a>` : ''}
         </div>
@@ -121,7 +132,7 @@ function startAdmin() {
         <a class="kpi" href="#/verificacion">
           <div class="kpi-top">Por verificar<span class="kpi-ico">${icon('clock')}</span></div>
           <div class="kpi-value">${s.pendientes}</div>
-          <div class="kpi-foot">${oldest ? `El más antiguo llegó ${timeAgo(oldest.createdAt)}` : 'Todo al día'}</div>
+          <div class="kpi-foot">${s.pendienteMasAntiguo ? `El más antiguo llegó ${timeAgo(s.pendienteMasAntiguo)}` : 'Todo al día'}</div>
         </a>
         <a class="kpi" href="#/bloqueados">
           <div class="kpi-top">Cuentas bloqueadas<span class="kpi-ico">${icon('ban')}</span></div>
@@ -178,12 +189,13 @@ function startAdmin() {
   }
 
   /* ---------- Listas: por verificar, todos, bloqueados y por tipo ---------- */
-  function viewList({ mode, category }) {
-    const cat = category ? Store.category(category) : null;
+  async function viewList({ mode, category }, id) {
+    const cat = category ? Store.categories.find(c => c.id === category) : null;
     if (category && !cat) { location.hash = '#/resumen'; return; }
 
     const fixed = mode === 'verificacion' ? 'pendiente' : mode === 'bloqueados' ? 'rechazado' : '';
-    const scope = Store.businesses({ category: cat?.id });
+    const scope = await Store.adminBusinesses({ category: cat?.id });
+    if (id !== routeId) return;
     const count = st => scope.filter(b => b.status === st).length;
 
     let head;
@@ -264,11 +276,11 @@ function startAdmin() {
   }
 
   /* ---------- Ficha del negocio + verificación (✓ existe / ✗ no existe) ---------- */
-  function openBusiness(id) {
-    const b = Store.business(id);
-    if (!b) return;
+  async function openBusiness(id) {
+    let b, prods;
+    try { ({ business: b, products: prods } = await Store.adminBusiness(id)); }
+    catch (e) { toast(e.message, 'bad'); return; }
     const c = Store.category(b.category);
-    const prods = Store.products(b.id);
     const item = (label, value, ic, full) =>
       `<div${full ? ' class="full"' : ''}><dt>${ic ? icon(ic, 14) : ''}${label}</dt><dd>${esc(value) || '<span class="muted">No indicado</span>'}</dd></div>`;
 
@@ -298,15 +310,21 @@ function startAdmin() {
           </div>
         </div>
 
-        <h3 class="section-title">Propietario</h3>
+        ${b.ownerKind === 'juridica' ? `
+        <h3 class="section-title">Persona jurídica</h3>
         <dl class="dl">
-          ${item('Nombre', b.owner, 'user')}${item('Cédula', b.cedula, 'idcard')}
+          ${item('Razón social', b.owner, 'store')}${item('NIT', b.nit, 'idcard')}
           ${item('Correo', b.email, 'mail')}${item('Celular', b.phone, 'phone')}
-        </dl>
+        </dl>` : `
+        <h3 class="section-title">Persona natural</h3>
+        <dl class="dl">
+          ${item('Nombre completo', b.owner, 'user')}${item('Cédula', b.cedula, 'idcard')}
+          ${item('Correo', b.email, 'mail')}${item('Celular', b.phone, 'phone')}
+        </dl>`}
 
         <h3 class="section-title">Negocio</h3>
         <dl class="dl">
-          ${item('NIT', b.nit, 'idcard')}${item('Tipo de negocio', c.name, c.icon)}
+          ${item(b.ownerKind === 'juridica' ? 'Nombre comercial' : 'Nombre del negocio', b.name, 'store')}${item('Tipo de negocio', c.name, c.icon)}
           ${item('Dirección', `${b.address} · ${b.city}, ${b.dept}`, 'pin', true)}
           ${item('Horario', b.hours, 'clock', true)}
           ${item('Descripción', b.description, '', true)}
@@ -316,16 +334,18 @@ function startAdmin() {
         ${prods.length ? `<div class="mini-products">${prods.slice(0, 10).map(p => `<span class="pchip">${esc(p.name)} <b>${formatCOP(p.price)}</b></span>`).join('')}${prods.length > 10 ? `<span class="pchip more">+${prods.length - 10}</span>` : ''}</div>`
           : '<p class="muted small-note">Aún no ha publicado productos.</p>'}
 
-        ${b.status === 'pendiente' ? `<div class="verify-box">${icon('alert', 18)}<div>Antes de decidir, confirma que el negocio exista: llama al celular, consulta el NIT en el RUES y revisa la dirección. Si marcas <b>No existe</b>, la cuenta del propietario quedará bloqueada.</div></div>` : ''}`,
+        ${b.status === 'pendiente' ? `<div class="verify-box">${icon('alert', 18)}<div>Antes de decidir, confirma que el negocio exista: llama al celular, ${b.ownerKind === 'juridica' ? 'consulta el NIT en el RUES' : 'confirma el nombre y la cédula del propietario'} y revisa la dirección. Si marcas <b>No existe</b>, la cuenta del propietario quedará bloqueada.</div></div>` : ''}`,
       footer
     });
 
-    $('[data-approve]', d)?.addEventListener('click', () => {
-      Store.approve(id);
+    // Ejecuta la acción en el servidor; si falla, muestra el motivo y no cambia nada en pantalla.
+    const act = async (action, message, tone) => {
+      try { await action(id); } catch (e) { toast(e.message, 'bad'); return; }
       Modal.close();
-      toast(`${b.name} fue verificado y ya aparece en el buscador`);
+      toast(message, tone);
       route();
-    });
+    };
+    $('[data-approve]', d)?.addEventListener('click', () => act(Store.approve, `${b.name} fue verificado y ya aparece en el buscador`));
     $('[data-reject]', d)?.addEventListener('click', async () => {
       const ok = await confirmBox({
         tone: 'danger', iconName: 'ban',
@@ -334,27 +354,20 @@ function startAdmin() {
         primary: 'Sí, bloquear'
       });
       if (!ok) return openBusiness(id);
-      Store.reject(id);
-      toast(`Se bloqueó la cuenta de ${b.owner}`, 'bad');
-      route();
+      act(Store.reject, `Se bloqueó la cuenta de ${b.owner}`, 'bad');
     });
-    $('[data-unblock]', d)?.addEventListener('click', () => {
-      Store.unblock(id);
-      Modal.close();
-      toast('Cuenta desbloqueada. El negocio volvió a “Por verificar”');
-      route();
-    });
+    $('[data-unblock]', d)?.addEventListener('click', () => act(Store.unblock, 'Cuenta desbloqueada. El negocio volvió a “Por verificar”'));
   }
 
   /* ---------- Perfil del administrador ---------- */
   function viewProfile() {
     const u = Store.session();
-    const s = Store.stats();
+    const s = stats;
     view.innerHTML = `
       <div class="page-head"><div><h1>Mi perfil</h1><p>Datos de tu cuenta de administrador.</p></div></div>
       <div class="profile-grid">
         <section class="panel profile-card">
-          <span class="avatar avatar-text" style="--s:88px">${esc(initials(u.name))}</span>
+          ${avatar({ name: u.name, logo: u.avatar }, 88)}
           <h2>${esc(u.name)}</h2>
           <p>${esc(u.email)}</p>
           <span class="badge badge-bad"><i></i>Administrador</span>
@@ -367,6 +380,17 @@ function startAdmin() {
 
         <form class="panel" id="adminForm" novalidate>
           <div class="form-section">
+            <h3>Foto de perfil</h3><p>Se muestra en tu panel. Usa una imagen cuadrada.</p>
+            <div class="logo-edit">
+              ${avatar({ name: u.name, logo: u.avatar }, 80)}
+              <div class="btns">
+                <button type="button" class="btn btn-soft" id="avatarUp">${icon('upload', 17)}${u.avatar ? 'Cambiar foto' : 'Subir foto'}</button>
+                ${u.avatar ? `<button type="button" class="btn btn-danger-ghost" id="avatarRm">${icon('trash', 17)}Quitar</button>` : ''}
+              </div>
+              <input type="file" id="avatarFile" accept="image/*" hidden>
+            </div>
+          </div>
+          <div class="form-section">
             <h3>Datos personales</h3><p>Con este correo inicias sesión.</p>
             <div class="grid-2">
               <label class="field"><span>Nombre</span><input class="input" name="name" required maxlength="80" value="${esc(u.name)}"></label>
@@ -377,44 +401,56 @@ function startAdmin() {
             <h3>Cambiar contraseña</h3><p>Déjalo vacío si no quieres cambiarla.</p>
             <div class="grid-2">
               <label class="field"><span>Contraseña actual</span><input class="input" type="password" name="current" autocomplete="current-password"></label>
-              <label class="field"><span>Nueva contraseña</span><input class="input" type="password" name="next" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label>
+              <label class="field"><span>Nueva contraseña</span><input class="input" type="password" name="next" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Mínimo 8 caracteres"></label>
             </div>
-          </div>
-          <div class="form-section">
-            <h3>Datos de demostración</h3><p>Vuelve a cargar los negocios de ejemplo. Se pierden los cambios hechos en este navegador.</p>
-            <button type="button" class="btn btn-danger-ghost" id="resetDemo">${icon('refresh', 18)}Restablecer datos</button>
           </div>
           <p class="form-error form-error-pad" role="alert"></p>
           <div class="form-bar"><button class="btn btn-primary">Guardar cambios</button></div>
         </form>
       </div>`;
 
+    /* Foto de perfil: se guarda al instante (igual que el logo del negocio) */
+    const saveAvatar = async (avatarUrl, okMessage) => {
+      try { await Store.updateProfile({ avatarUrl }); toast(okMessage); route(); }
+      catch (e) { toast(e.status === 413 ? 'La foto pesa demasiado: usa una imagen más liviana' : e.message, 'bad'); }
+    };
+    const avatarFile = $('#avatarFile');
+    $('#avatarUp').onclick = () => avatarFile.click();
+    avatarFile.onchange = async () => {
+      const file = avatarFile.files[0];
+      avatarFile.value = '';
+      if (!file) return;
+      let photo;
+      try { photo = await readImage(file, 320, .85); } catch { return toast('Ese archivo no es una imagen válida', 'bad'); }
+      saveAvatar(photo, 'Foto de perfil actualizada');
+    };
+    $('#avatarRm')?.addEventListener('click', () => saveAvatar(null, 'Foto de perfil eliminada'));
+
     const form = $('#adminForm');
     const err = $('.form-error', form);
-    form.onsubmit = e => {
+    form.onsubmit = async e => {
       e.preventDefault();
       err.textContent = '';
       const f = form.elements;
       const name = f.name.value.trim(), email = f.email.value.trim();
       if (!name) { err.textContent = 'Escribe tu nombre.'; return f.name.focus(); }
       if (!f.email.checkValidity() || !email) { err.textContent = 'Escribe un correo válido.'; return f.email.focus(); }
-      const patch = { name, email };
       if (f.next.value) {
-        if (f.current.value !== u.password) { err.textContent = 'La contraseña actual no es correcta.'; return f.current.focus(); }
-        if (f.next.value.length < 6) { err.textContent = 'La nueva contraseña debe tener mínimo 6 caracteres.'; return f.next.focus(); }
-        patch.password = f.next.value;
+        if (!f.current.value) { err.textContent = 'Escribe tu contraseña actual.'; return f.current.focus(); }
+        if (f.next.value.length < 8) { err.textContent = 'La nueva contraseña debe tener mínimo 8 caracteres.'; return f.next.focus(); }
       }
-      const res = Store.updateUser(u.id, patch);
-      if (res?.error) { err.textContent = res.error; return; }
-      toast('Perfil actualizado');
-      route();
-    };
-    $('#resetDemo').onclick = async () => {
-      const ok = await confirmBox({ tone: 'danger', iconName: 'refresh', title: '¿Restablecer los datos?', message: 'Se borrarán los negocios, productos y cambios hechos en este navegador y se cargarán de nuevo los datos de ejemplo.', primary: 'Restablecer' });
-      if (!ok) return;
-      Store.reset();
-      toast('Datos de demostración restablecidos');
-      location.hash = '#/resumen'; // dispara route() por hashchange
+      const submit = $('.form-bar .btn-primary', form);
+      submit.disabled = true;
+      try {
+        if (name !== u.name || email !== u.email) await Store.updateProfile({ name, email });
+        if (f.next.value) await Store.changePassword(f.current.value, f.next.value); // el servidor verifica la actual
+        toast('Perfil actualizado');
+        route();
+      } catch (e2) {
+        err.textContent = e2.message;
+      } finally {
+        submit.disabled = false;
+      }
     };
   }
 }

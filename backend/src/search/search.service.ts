@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { productSelect, publicBusinessSelect, toProduct, toPublicBusiness } from '../businesses/business.mapper.js';
 import { normalizeText } from '../common/text.js';
+import { productSelect, publicBusinessSelect, toProduct, toPublicBusiness } from '../businesses/business.mapper.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { splitPlace, toSearchTokens } from './search-text.js';
+import { jsWordPattern, splitPlace, sqlWordPattern, toSearchTokens } from './search-text.js';
 import type { SearchQuery } from './search.schemas.js';
 
 interface LocationFilter {
@@ -20,12 +20,17 @@ interface Match {
 /**
  * Buscador público. Encuentra negocios VERIFICADOS por lo que ofrecen, no solo por su nombre.
  *
+ * Cada palabra se compara como PALABRA COMPLETA (singular o plural) junto con sus sinónimos
+ * (synonyms.ts): "pan" no encuentra "pantallas"; "uñas" encuentra "manicure".
+ *
  * Relevancia (puntos por cada palabra buscada):
  *   8 = nombre de un producto o servicio   6 = nombre del negocio
- *   4 = categoría / palabras clave         3 = categoría o descripción de un producto
+ *   4 = nombre de la categoría ("belleza", "comida"…): trae la categoría completa
+ *   3 = categoría o descripción de un producto
  *   2 = descripción del negocio            1 = parecido con errores de ortografía (pg_trgm)
  * Un negocio aparece solo si TODAS las palabras coinciden en algún campo,
  * y aparece una sola vez aunque coincidan varios de sus productos.
+ * Si se escribió algo pero no quedó ninguna palabra útil, no hay resultados (no se listan todos).
  */
 @Injectable()
 export class SearchService {
@@ -36,7 +41,8 @@ export class SearchService {
     const text = location.label ? splitPlace(query.q).what : query.q;
     const tokens = toSearchTokens(text);
 
-    const matches = tokens.length ? await this.match(tokens, location) : await this.browse(location);
+    const wroteSomething = text.trim().length > 0;
+    const matches = tokens.length ? await this.match(tokens, location) : wroteSomething ? [] : await this.browse(location);
 
     // Conteo por categoría ANTES de filtrar por categoría: alimenta las pestañas del frontend.
     const categoryCounts: Record<string, number> = {};
@@ -86,52 +92,56 @@ export class SearchService {
 
     // Comparación sin tildes ni signos: "Bogotá, D.C." ≈ "bogota". Consultas parametrizadas (${...}).
     const [department] = await this.prisma.$queryRaw<{ code: string; name: string }[]>`
-      SELECT code, name FROM departments
-      WHERE trim(regexp_replace(regexp_replace(regexp_replace(merxys_norm(name), '[^a-z0-9 ]', '', 'g'), '\\s+', ' ', 'g'), ' dc$', '')) = ${place}
+      SELECT codigo AS code, nombre AS name FROM departamentos
+      WHERE trim(regexp_replace(regexp_replace(regexp_replace(translate(merxys_norm(nombre), 'ñ', 'n'), '[^a-z0-9 ]', '', 'g'), '\\s+', ' ', 'g'), ' dc$', '')) = ${place}
       LIMIT 1`;
     if (department) return { departmentCode: department.code, municipalityCodes: null, label: department.name };
 
     // Un nombre puede repetirse en varios departamentos (p. ej. "Buenavista"): se filtra por todos.
     const municipalities = await this.prisma.$queryRaw<{ code: string; name: string }[]>`
-      SELECT code, name FROM municipalities
-      WHERE trim(regexp_replace(regexp_replace(regexp_replace(merxys_norm(name), '[^a-z0-9 ]', '', 'g'), '\\s+', ' ', 'g'), ' dc$', '')) = ${place}`;
+      SELECT codigo AS code, nombre AS name FROM municipios
+      WHERE trim(regexp_replace(regexp_replace(regexp_replace(translate(merxys_norm(nombre), 'ñ', 'n'), '[^a-z0-9 ]', '', 'g'), '\\s+', ' ', 'g'), ' dc$', '')) = ${place}`;
     if (municipalities.length) return { departmentCode: null, municipalityCodes: municipalities.map((m) => m.code), label: municipalities[0].name };
 
     return { departmentCode: null, municipalityCodes: null, label: null }; // no es un lugar: se busca como texto
   }
 
-  /** Coincidencias con puntaje. Los tokens solo contienen [a-z0-9] y viajan como parámetros, nunca concatenados. */
+  /**
+   * Coincidencias con puntaje (SQL con los nombres en español de la base).
+   * Cada palabra viaja como parámetro junto con su patrón de palabra completa (\m…\M);
+   * nada del texto del visitante se concatena en el SQL.
+   */
   private match(tokens: string[], loc: LocationFilter): Promise<Match[]> {
+    const patterns = tokens.map(sqlWordPattern);
     return this.prisma.$queryRaw<Match[]>`
-      WITH q AS (SELECT unnest(${tokens}::text[]) AS tok)
-      SELECT b.id, b.category_id AS "categoryId", SUM(s.points)::int AS score
-      FROM businesses b
-      JOIN categories c ON c.id = b.category_id
-      JOIN municipalities m ON m.code = b.municipality_code
+      WITH q AS (SELECT * FROM unnest(${tokens}::text[], ${patterns}::text[]) AS t(tok, rx))
+      SELECT b.id, b.categoria_id AS "categoryId", SUM(s.points)::int AS score
+      FROM negocios b
+      JOIN categorias c ON c.id = b.categoria_id
+      JOIN municipios m ON m.codigo = b.municipio_codigo
       CROSS JOIN q
       CROSS JOIN LATERAL (
         SELECT
-            CASE WHEN EXISTS (SELECT 1 FROM products p WHERE p.business_id = b.id AND merxys_norm(p.name) LIKE '%' || q.tok || '%') THEN 8 ELSE 0 END
-          + CASE WHEN merxys_norm(b.name) LIKE '%' || q.tok || '%' THEN 6 ELSE 0 END
-          + CASE WHEN (c.keywords || ' ' || merxys_norm(c.name)) LIKE '%' || q.tok || '%' THEN 4 ELSE 0 END
-          + CASE WHEN EXISTS (SELECT 1 FROM products p WHERE p.business_id = b.id AND merxys_norm(p.category || ' ' || p.description) LIKE '%' || q.tok || '%') THEN 3 ELSE 0 END
-          + CASE WHEN merxys_norm(b.description) LIKE '%' || q.tok || '%' THEN 2 ELSE 0 END
+            CASE WHEN EXISTS (SELECT 1 FROM productos p WHERE p.negocio_id = b.id AND merxys_norm(p.nombre) ~ q.rx) THEN 8 ELSE 0 END
+          + CASE WHEN merxys_norm(b.nombre_negocio) ~ q.rx THEN 6 ELSE 0 END
+          + CASE WHEN (c.palabras_clave || ' ' || merxys_norm(c.nombre)) ~ q.rx THEN 4 ELSE 0 END
+          + CASE WHEN EXISTS (SELECT 1 FROM productos p WHERE p.negocio_id = b.id AND merxys_norm(p.categoria || ' ' || p.descripcion) ~ q.rx) THEN 3 ELSE 0 END
+          + CASE WHEN merxys_norm(b.descripcion) ~ q.rx THEN 2 ELSE 0 END
           AS exact
       ) e
       CROSS JOIN LATERAL (
         SELECT e.exact + CASE
           WHEN e.exact = 0 AND length(q.tok) >= 5 AND (
-               word_similarity(q.tok, merxys_norm(b.name)) >= 0.6
-            OR word_similarity(q.tok, c.keywords) >= 0.6
-            OR EXISTS (SELECT 1 FROM products p WHERE p.business_id = b.id AND word_similarity(q.tok, merxys_norm(p.name)) >= 0.6)
+               word_similarity(q.tok, merxys_norm(b.nombre_negocio)) >= 0.6
+            OR EXISTS (SELECT 1 FROM productos p WHERE p.negocio_id = b.id AND word_similarity(q.tok, merxys_norm(p.nombre)) >= 0.6)
           ) THEN 1 ELSE 0 END AS points
       ) s
-      WHERE b.status = 'VERIFIED'
-        AND (${loc.departmentCode}::text IS NULL OR m.department_code = ${loc.departmentCode})
-        AND (${loc.municipalityCodes}::text[] IS NULL OR b.municipality_code = ANY(${loc.municipalityCodes}::text[]))
-      GROUP BY b.id, b.name, b.category_id
+      WHERE b.estado = 'VERIFICADO'
+        AND (${loc.departmentCode}::text IS NULL OR m.departamento_codigo = ${loc.departmentCode})
+        AND (${loc.municipalityCodes}::text[] IS NULL OR b.municipio_codigo = ANY(${loc.municipalityCodes}::text[]))
+      GROUP BY b.id, b.nombre_negocio, b.categoria_id
       HAVING bool_and(s.points > 0)
-      ORDER BY score DESC, b.name ASC
+      ORDER BY score DESC, b.nombre_negocio ASC
       LIMIT 1000`;
   }
 
@@ -158,12 +168,13 @@ export class SearchService {
       select: { ...publicBusinessSelect, products: { select: productSelect, orderBy: { createdAt: 'desc' } } },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
+    const patterns = tokens.map(jsWordPattern);
 
     return ids.map((id) => {
       const b = byId.get(id)!;
       const products = b.products.map(toProduct);
       const matched = tokens.length
-        ? products.filter((p) => tokens.some((t) => normalizeText(`${p.name} ${p.category} ${p.description}`).includes(t)))
+        ? products.filter((p) => patterns.some((rx) => rx.test(normalizeText(`${p.name} ${p.category} ${p.description}`))))
         : [];
       const preview = [...matched, ...products.filter((p) => !matched.includes(p))].slice(0, 3);
       return {

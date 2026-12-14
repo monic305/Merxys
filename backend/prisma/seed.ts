@@ -15,7 +15,7 @@ import { PasswordHasher } from '@nestjs/authentication';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import type { MunicipalityKind } from '../src/generated/prisma/enums.js';
 import { CATEGORIES } from './data/categories.js';
-import { DEMO_ADMIN, DEMO_BUSINESSES, DEMO_PASSWORD, DEMO_PRODUCTS } from './data/demo.js';
+import { DEMO_ADMIN, DEMO_BUSINESSES, DEMO_PERSONAS_NATURALES, DEMO_PASSWORD, DEMO_PRODUCTS } from './data/demo.js';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 const hasher = new PasswordHasher();
@@ -79,7 +79,7 @@ async function ensureAdmin(email: string, password: string, name: string) {
   const exists = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
   if (exists) return;
   await prisma.user.create({
-    data: { email: email.toLowerCase(), name, role: 'ADMIN', passwordHash: await hasher.hash(password) },
+    data: { email: email.toLowerCase(), name, role: 'ADMIN', passwordHash: await hasher.hash(password) }, // rol ADMINISTRADOR en la base
   });
   console.log(`✔ Administrador ${email}`);
 }
@@ -90,9 +90,26 @@ async function seedDemo() {
   const day = 864e5;
   const ago = (days: number) => new Date(Date.now() - days * day);
   let created = 0;
+  let updated = 0;
 
   for (const [i, b] of DEMO_BUSINESSES.entries()) {
-    if (await prisma.user.findUnique({ where: { email: b.email } })) continue; // ya cargado
+    // Persona natural: nombre completo + cédula. Persona jurídica: razón social + NIT.
+    const natural = DEMO_PERSONAS_NATURALES.has(b.email);
+    const role = natural ? 'PERSONA_NATURAL' : 'PERSONA_JURIDICA';
+    const name = natural ? b.owner : `${b.name} S.A.S.`;
+    const documentNumber = natural ? String(1052300000 + i * 48127) : null;
+    const nit = natural ? null : `${900100200 + i * 7311}-${i % 9}`;
+
+    const existing = await prisma.user.findUnique({ where: { email: b.email }, select: { id: true, role: true, documentNumber: true } });
+    if (existing) {
+      // Ya cargado: solo se corrige si cambió el tipo de persona (el seed se puede repetir sin duplicar).
+      const hasCedula = existing.documentNumber !== null;
+      if (existing.role !== role || hasCedula !== natural) {
+        await prisma.user.update({ where: { id: existing.id }, data: { role, name, documentNumber, business: { update: { nit } } } });
+        updated++;
+      }
+      continue;
+    }
 
     const municipality = await prisma.municipality.findFirstOrThrow({
       where: { name: titleCase(b.city), department: { name: titleCase(b.dept) } },
@@ -103,15 +120,16 @@ async function seedDemo() {
     await prisma.user.create({
       data: {
         email: b.email,
-        name: b.owner,
+        name,
+        role,
         passwordHash,
-        documentNumber: String(1052300000 + i * 48127),
+        documentNumber,
         status: b.status === 'REJECTED' ? 'BLOCKED' : 'ACTIVE',
         createdAt: ago(b.daysAgo),
         business: {
           create: {
             name: b.name,
-            nit: `${900100200 + i * 7311}-${i % 9}`,
+            nit,
             categoryId: b.category,
             description: b.description,
             phone: '3' + String(101234567 + i * 1234567).slice(0, 9),
@@ -127,7 +145,7 @@ async function seedDemo() {
                 name, category, price, description,
                 type: type ?? 'PRODUCT',
                 createdAt: ago(30 - p),
-                images: { create: (photos ?? []).map((url, position) => ({ url, position })) },
+                images: { create: (photos ?? []).map((url) => ({ url })) }, // en orden: la primera es la portada
               })),
             },
           },
@@ -136,7 +154,7 @@ async function seedDemo() {
     });
     created++;
   }
-  console.log(`✔ ${created} negocios de demostración nuevos (${DEMO_BUSINESSES.length} en total)`);
+  console.log(`✔ ${created} negocios de demostración nuevos, ${updated} actualizados (${DEMO_BUSINESSES.length} en total)`);
 }
 
 async function main() {

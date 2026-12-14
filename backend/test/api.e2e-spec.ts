@@ -12,6 +12,7 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 
 const DOMAIN = '@e2e.merxys.dev';
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 let app: NestExpressApplication;
 let prisma: PrismaService;
@@ -19,19 +20,27 @@ const api = () => request(app.getHttpServer());
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 let seq = 0;
-/** Datos válidos de registro; cada llamada usa correo, NIT y cédula distintos. */
+/**
+ * Datos válidos de registro; cada llamada usa correo, NIT y cédula distintos.
+ * Por defecto, persona natural (nombre completo + cédula); con { role: 'PERSONA_JURIDICA' },
+ * persona jurídica (razón social + NIT).
+ */
 function registration(overrides: Record<string, unknown> = {}) {
   seq++;
   const n = String(Date.now()).slice(-6) + String(seq).padStart(2, '0');
+  const person = overrides.role === 'PERSONA_JURIDICA'
+    ? { role: 'PERSONA_JURIDICA', legalName: `Inversiones Prueba ${n} S.A.S.`, nit: `9${n}-1` }
+    : { role: 'PERSONA_NATURAL', ownerName: 'Prueba Propietario', documentNumber: `10${n}` };
   return {
-    ownerName: 'Prueba Propietario', documentNumber: `10${n}`, phone: '3001234567',
-    email: `owner${n}${DOMAIN}`, password: 'clave-segura-1',
-    businessName: `Negocio Prueba ${n}`, nit: `9${n}-1`, categoryId: 'ropa',
+    ...person,
+    phone: '3001234567', email: `owner${n}${DOMAIN}`, password: 'clave-segura-1',
+    businessName: `Negocio Prueba ${n}`, categoryId: 'ropa',
     description: 'Negocio de prueba automatizada.', departmentCode: '15', municipalityCode: '15238', // Duitama, Boyacá
     address: 'Calle 1 # 2-3',
     ...overrides,
   };
 }
+const JURIDICA = { role: 'PERSONA_JURIDICA' };
 
 async function registerOwner(overrides: Record<string, unknown> = {}) {
   const body = registration(overrides);
@@ -56,6 +65,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.user.deleteMany({ where: { email: { endsWith: DOMAIN } } });
   await app.close();
+});
+
+describe('Rutas públicas', () => {
+  it('health y categorías responden sin sesión', async () => {
+    await api().get('/health').expect(200, { status: 'ok' });
+    const res = await api().get('/api/categories').expect(200);
+    expect(res.body).toHaveLength(13);
+  });
 });
 
 describe('Ubicaciones (DIVIPOLA)', () => {
@@ -86,16 +103,17 @@ describe('Registro e inicio de sesión', () => {
   it('registra un empresario con su negocio en revisión y no expone el hash', async () => {
     const { user, token } = await registerOwner();
     expect(token).toEqual(expect.any(String));
-    expect(user).toMatchObject({ role: 'OWNER', status: 'ACTIVE', businessId: expect.any(String) });
+    expect(user).toMatchObject({ role: 'PERSONA_NATURAL', status: 'ACTIVE', businessId: expect.any(String), avatarUrl: null });
     expect(JSON.stringify(user)).not.toMatch(/password/i);
     const business = await prisma.business.findUniqueOrThrow({ where: { id: user.businessId } });
     expect(business.status).toBe('PENDING');
   });
 
   it('rechaza correo o NIT duplicados con 409', async () => {
-    const { body } = await registerOwner();
+    const { body } = await registerOwner(JURIDICA);
     await api().post('/api/auth/register').send(registration({ email: body.email.toUpperCase() })).expect(409);
-    await api().post('/api/auth/register').send(registration({ nit: body.nit })).expect(409);
+    await api().post('/api/auth/register').send(registration({ ...JURIDICA, nit: body.nit })).expect(409);
+    await api().post('/api/auth/register').send(registration({ ...JURIDICA, nit: String(body.nit).split('-')[0] })).expect(409); // sin dígito de verificación
   });
 
   it('valida los datos: campos obligatorios, formatos y campos no permitidos', async () => {
@@ -104,6 +122,29 @@ describe('Registro e inicio de sesión', () => {
     await api().post('/api/auth/register').send(registration({ password: 'corta' })).expect(400);
     await api().post('/api/auth/register').send(registration({ role: 'ADMIN' })).expect(400); // no puede auto-asignarse admin
     await api().post('/api/auth/register').send(registration({ categoryId: 'no-existe' })).expect(400);
+  });
+
+  it('persona natural: nombre completo y cédula, sin NIT', async () => {
+    const { token, body, user } = await registerOwner();
+    expect(user.role).toBe('PERSONA_NATURAL');
+    const mine = await api().get('/api/my-business').set(bearer(token)).expect(200); // permisos de dueño
+    expect(mine.body).toMatchObject({ nit: null, owner: { name: body.ownerName, documentNumber: body.documentNumber, role: 'PERSONA_NATURAL' } });
+    await api().get('/api/admin/stats').set(bearer(token)).expect(403);
+    await api().post('/api/auth/register').send(registration({ nit: '900123456-7' })).expect(400); // no registra NIT
+  });
+
+  it('persona jurídica: razón social y NIT, sin cédula', async () => {
+    const { token, body, user } = await registerOwner(JURIDICA);
+    expect(user).toMatchObject({ role: 'PERSONA_JURIDICA', name: body.legalName });
+    const mine = await api().get('/api/my-business').set(bearer(token)).expect(200);
+    expect(mine.body).toMatchObject({ nit: body.nit, name: body.businessName, owner: { name: body.legalName, documentNumber: null, role: 'PERSONA_JURIDICA' } });
+
+    const sinNit = registration(JURIDICA);
+    delete (sinNit as Record<string, unknown>).nit;
+    await api().post('/api/auth/register').send(sinNit).expect(400);
+    await api().post('/api/auth/register').send(registration({ ...JURIDICA, documentNumber: '1234567' })).expect(400); // no registra cédula
+    const sinTipo = await api().post('/api/auth/register').send(registration({ role: undefined })).expect(400);
+    expect(JSON.stringify(sinTipo.body.message)).toMatch(/persona natural o persona jurídica/);
   });
 
   it('rechaza un municipio que no pertenece al departamento', async () => {
@@ -126,10 +167,10 @@ describe('Registro e inicio de sesión', () => {
 });
 
 describe('Perfil y negocio propio', () => {
-  it('el dueño ve sus datos privados (NIT y cédula) en su panel', async () => {
-    const { token, body } = await registerOwner();
+  it('el dueño ve sus datos privados (NIT o cédula) en su panel', async () => {
+    const { token, body } = await registerOwner(JURIDICA);
     const res = await api().get('/api/my-business').set(bearer(token)).expect(200);
-    expect(res.body).toMatchObject({ nit: body.nit, owner: { documentNumber: body.documentNumber }, municipality: { name: 'Duitama' } });
+    expect(res.body).toMatchObject({ nit: body.nit, municipality: { name: 'Duitama' } });
   });
 
   it('puede editar su negocio pero NO el NIT, la cédula ni el estado', async () => {
@@ -148,6 +189,18 @@ describe('Perfil y negocio propio', () => {
       .expect((r) => expect(r.body.department.code).toBe('11'));
   });
 
+  it('el administrador pone, ve y quita su foto de perfil', async () => {
+    const admin = await adminToken();
+    await api().patch('/api/users/me').set(bearer(admin)).send({ avatarUrl: PNG }).expect(200)
+      .expect((r) => expect(r.body.avatarUrl).toBe(PNG));
+    const me = await api().get('/api/auth/me').set(bearer(admin)).expect(200);
+    expect(me.body).toMatchObject({ role: 'ADMIN', avatarUrl: PNG });
+    expect(JSON.stringify(me.body)).not.toMatch(/password|contrasena/i);
+    await api().patch('/api/users/me').set(bearer(admin)).send({ avatarUrl: 'https://sitio-externo.com/a.png' }).expect(400);
+    await api().patch('/api/users/me').set(bearer(admin)).send({ avatarUrl: null }).expect(200)
+      .expect((r) => expect(r.body.avatarUrl).toBeNull());
+  });
+
   it('cambia la contraseña solo con la actual correcta', async () => {
     const { token, body } = await registerOwner();
     await api().patch('/api/users/me/password').set(bearer(token)).send({ currentPassword: 'mala-clave-1', newPassword: 'nueva-clave-1' }).expect(400);
@@ -163,6 +216,17 @@ describe('Perfil y negocio propio', () => {
 });
 
 describe('Productos y servicios', () => {
+  it('conserva el orden de las fotos (la primera es la portada) al crear y al reordenar', async () => {
+    const { token } = await registerOwner();
+    const base = { name: 'Bolso tejido', price: 80000, category: 'Accesorios' };
+    const created = await api().post('/api/my-business/products').set(bearer(token)).send({ ...base, photos: [PNG2, PNG] }).expect(201);
+    expect(created.body.photos).toEqual([PNG2, PNG]);
+    await api().patch(`/api/my-business/products/${created.body.id}`).set(bearer(token)).send({ photos: [PNG, PNG2] }).expect(200)
+      .expect((r) => expect(r.body.photos).toEqual([PNG, PNG2]));
+    const list = await api().get('/api/my-business/products').set(bearer(token)).expect(200);
+    expect(list.body[0].photos).toEqual([PNG, PNG2]);
+  });
+
   it('crea, lista, actualiza y elimina un producto propio', async () => {
     const { token } = await registerOwner();
     const created = await api().post('/api/my-business/products').set(bearer(token))
@@ -213,7 +277,11 @@ describe('Administrador: verificación y bloqueo', () => {
     await api().get('/api/admin/stats').expect(401);
     await api().get('/api/admin/stats').set(bearer(token)).expect(403);
     const res = await api().get('/api/admin/stats').set(bearer(await adminToken())).expect(200);
-    expect(res.body).toMatchObject({ total: expect.any(Number), byCategory: expect.any(Array) });
+    expect(res.body).toMatchObject({ total: expect.any(Number), byCategory: expect.any(Array), topMunicipalities: expect.any(Array) });
+    // El negocio recién registrado está pendiente y es de esta semana.
+    expect(res.body.newThisWeek).toBeGreaterThanOrEqual(1);
+    expect(res.body.pending).toBeGreaterThanOrEqual(1);
+    expect(Date.parse(res.body.oldestPendingAt)).not.toBeNaN();
   });
 
   it('aprobar publica el negocio; rechazar bloquea al dueño de inmediato; desbloquear lo devuelve a revisión', async () => {
@@ -294,6 +362,57 @@ describe('Buscador', () => {
     expect(res.body.interpreted.place).toBe('Duitama');
     expect(res.body.items.map((b: { id: string }) => b.id)).toContain(businessId);
     expect((await search({ q: 'guayos en Medellín' })).body.total).toBe(0);
+  });
+
+  describe('precisión: solo negocios que realmente ofrecen lo buscado', () => {
+    const ids: Record<string, string> = {};
+
+    beforeAll(async () => {
+      const admin = await adminToken();
+      const create = async (key: string, data: Record<string, unknown>, products: Record<string, unknown>[] = []) => {
+        const owner = await registerOwner(data);
+        for (const p of products) await api().post('/api/my-business/products').set(bearer(owner.token)).send(p).expect(201);
+        await api().post(`/api/admin/businesses/${owner.user.businessId}/approve`).set(bearer(admin)).expect(200);
+        ids[key] = owner.user.businessId;
+      };
+      // Salón que hace uñas sin decir "uñas" (lo encuentran los sinónimos)
+      await create('salon', { businessName: 'Salón Lucía E2E', categoryId: 'belleza', description: 'Manicure, pedicure y esmaltado semipermanente.' });
+      await create('barberia', { businessName: 'Barbería Don Pepe E2E', categoryId: 'belleza', description: 'Cortes clásicos y arreglo de barba.' });
+      // Tecnología con "una" y "pantallas" en sus textos: no debe salir al buscar "uñas" ni "pan"
+      await create('tecno', { businessName: 'Tecno Centro E2E', categoryId: 'tecnologia', description: 'Una tienda con reparación de pantallas.' },
+        [{ name: 'Protector de pantalla', price: 20000, category: 'Accesorios' }]);
+    });
+
+    const idsOf = async (q: string) => (await search({ q, limit: '50' })).body.items.map((b: { id: string }) => b.id);
+
+    it('"uñas" (también "uña" y "unas" sin ñ) encuentra el salón, no la barbería ni tecnología', async () => {
+      for (const q of ['uñas', 'uña', 'UÑAS', 'unas']) {
+        const found = await idsOf(q);
+        expect(found, q).toContain(ids.salon);
+        expect(found, q).not.toContain(ids.barberia);
+        expect(found, q).not.toContain(ids.tecno);
+      }
+    });
+
+    it('compara palabras completas: "pan" no encuentra "pantallas"', async () => {
+      expect(await idsOf('pan')).not.toContain(ids.tecno);
+      expect(await idsOf('pantallas')).toContain(ids.tecno);
+    });
+
+    it('el nombre de la categoría sí trae la categoría completa', async () => {
+      const found = await idsOf('belleza');
+      expect(found).toEqual(expect.arrayContaining([ids.salon, ids.barberia]));
+      expect(found).not.toContain(ids.tecno);
+    });
+
+    it('un sinónimo encuentra lo que el negocio ofrece: "zapatos" -> "calzado"', async () => {
+      expect(await idsOf('zapatos')).toContain(businessId); // "Arreglo de calzado"
+      expect(await idsOf('barba')).toEqual([ids.barberia]);
+    });
+
+    it('si solo se escriben palabras vacías no lista todos los negocios', async () => {
+      expect((await search({ q: 'de la en' })).body.total).toBe(0);
+    });
   });
 
   it('pagina los resultados y valida los parámetros', async () => {

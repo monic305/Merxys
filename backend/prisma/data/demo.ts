@@ -49,6 +49,16 @@ export const DEMO_BUSINESSES: DemoBusiness[] = [
   name, category, city, dept, status, daysAgo, description, owner, email, photo,
 } as DemoBusiness));
 
+/**
+ * Dueños registrados como PERSONA NATURAL (nombre completo + cédula, sin NIT).
+ * Todos los demás son PERSONA JURÍDICA (razón social "<negocio> S.A.S." + NIT, sin cédula).
+ * Cada negocio tiene un único dueño y cada dueño un único negocio.
+ */
+export const DEMO_PERSONAS_NATURALES = new Set([
+  'rosa@demo.co', 'lila@demo.co', 'barberia@demo.co', 'spa@demo.co', 'jr@demo.co',
+  'ruanas@demo.co', 'remate@demo.co', 'raquira@demo.co',
+]);
+
 type DemoProduct = [name: string, category: string, price: number, description: string, type?: 'SERVICE', photos?: string[]];
 
 /** Productos y servicios por correo del dueño del negocio. */

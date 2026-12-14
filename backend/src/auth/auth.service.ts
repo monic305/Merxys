@@ -3,7 +3,7 @@ import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import { LocationsService } from '../locations/locations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { authUserSelect, toAuthUser, type AuthUser } from './auth-user.js';
+import { profileSelect, toProfile, type UserProfile } from './auth-user.js';
 import type { LoginDto, RegisterDto } from './auth.schemas.js';
 import { blockedException } from './jwt-auth.provider.js';
 
@@ -22,10 +22,12 @@ export class AuthService {
     const category = await this.prisma.category.findUnique({ where: { id: dto.categoryId }, select: { id: true } });
     if (!category) throw new BadRequestException('Tipo de negocio no válido');
 
-    const nitBase = dto.nit.split('-')[0];
+    // El NIT se compara sin dígito de verificación: "900123456" y "900123456-7" son el mismo.
+    const nit = dto.role === 'PERSONA_JURIDICA' ? dto.nit : null;
+    const nitBase = nit?.split('-')[0];
     const [emailTaken, nitTaken] = await Promise.all([
       this.prisma.user.findUnique({ where: { email: dto.email }, select: { id: true } }),
-      this.prisma.business.findFirst({ where: { OR: [{ nit: nitBase }, { nit: { startsWith: `${nitBase}-` } }] }, select: { id: true } }),
+      nitBase ? this.prisma.business.findFirst({ where: { OR: [{ nit: nitBase }, { nit: { startsWith: `${nitBase}-` } }] }, select: { id: true } }) : null,
     ]);
     if (emailTaken) throw new ConflictException('Ya existe una cuenta con ese correo');
     if (nitTaken) throw new ConflictException('Ese NIT ya está registrado');
@@ -36,14 +38,15 @@ export class AuthService {
       const user = await this.prisma.user.create({
         data: {
           email: dto.email,
-          name: dto.ownerName,
-          documentNumber: dto.documentNumber,
+          // propietario: nombre completo (natural) o razón social (jurídica); la cédula solo existe en persona natural
+          name: dto.role === 'PERSONA_NATURAL' ? dto.ownerName : dto.legalName,
+          documentNumber: dto.role === 'PERSONA_NATURAL' ? dto.documentNumber : null,
           passwordHash,
-          role: 'OWNER',
+          role: dto.role,
           business: {
             create: {
               name: dto.businessName,
-              nit: dto.nit,
+              nit,
               categoryId: dto.categoryId,
               description: dto.description,
               phone: dto.phone,
@@ -52,9 +55,9 @@ export class AuthService {
             },
           },
         },
-        select: authUserSelect,
+        select: profileSelect,
       });
-      return this.session(toAuthUser(user));
+      return this.session(toProfile(user));
     } catch (error) {
       // Dos registros simultáneos con el mismo correo/NIT: lo resuelve la restricción UNIQUE.
       if (isUniqueViolation(error)) throw new ConflictException('El correo o el NIT ya están registrados');
@@ -63,7 +66,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const found = await this.prisma.user.findUnique({ where: { email: dto.email }, select: { ...authUserSelect, passwordHash: true } });
+    const found = await this.prisma.user.findUnique({ where: { email: dto.email }, select: { ...profileSelect, passwordHash: true } });
     // verify() revisa un hash ficticio si el correo no existe: el tiempo de respuesta
     // no revela qué correos están registrados.
     const valid = await this.hasher.verify(dto.password, found?.passwordHash);
@@ -73,10 +76,15 @@ export class AuthService {
     if (this.hasher.needsRehash(found.passwordHash)) {
       await this.prisma.user.update({ where: { id: found.id }, data: { passwordHash: await this.hasher.hash(dto.password) } });
     }
-    return this.session(toAuthUser(found));
+    return this.session(toProfile(found));
   }
 
-  private async session(user: AuthUser) {
+  /** GET /auth/me: datos de la propia cuenta, con la foto de perfil. */
+  async me(userId: string): Promise<UserProfile> {
+    return toProfile(await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: profileSelect }));
+  }
+
+  private async session(user: UserProfile) {
     const { accessToken, expiresIn } = await this.tokens.issue(user.id, { method: 'password' });
     return { accessToken, expiresIn, user };
   }

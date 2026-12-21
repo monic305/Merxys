@@ -6,6 +6,6 @@
    ============================================================ */
 'use strict';
 
-const API_URL_PRODUCTION = ''; // p. ej. 'https://api.merxys.co/api' (se define al desplegar)
+const API_URL_PRODUCTION = 'https://merxys-api.onrender.com/api'; // API en Render (render.yaml)
 const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const API_URL = IS_LOCAL ? 'http://localhost:3000/api' : API_URL_PRODUCTION;

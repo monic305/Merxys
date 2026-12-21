@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { duplicateDocumentMessage, sameDocumentWhere } from '../common/documents.js';
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import { LocationsService } from '../locations/locations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -22,15 +23,16 @@ export class AuthService {
     const category = await this.prisma.category.findUnique({ where: { id: dto.categoryId }, select: { id: true } });
     if (!category) throw new BadRequestException('Tipo de negocio no válido');
 
+    // Cédula (persona natural) o NIT (persona jurídica): una sola columna y nunca repetida.
     // El NIT se compara sin dígito de verificación: "900123456" y "900123456-7" son el mismo.
-    const nit = dto.role === 'PERSONA_JURIDICA' ? dto.nit : null;
-    const nitBase = nit?.split('-')[0];
-    const [emailTaken, nitTaken] = await Promise.all([
+    const isNit = dto.role === 'PERSONA_JURIDICA';
+    const document = isNit ? dto.nit : dto.documentNumber;
+    const [emailTaken, documentTaken] = await Promise.all([
       this.prisma.user.findUnique({ where: { email: dto.email }, select: { id: true } }),
-      nitBase ? this.prisma.business.findFirst({ where: { OR: [{ nit: nitBase }, { nit: { startsWith: `${nitBase}-` } }] }, select: { id: true } }) : null,
+      this.prisma.user.findFirst({ where: sameDocumentWhere(document), select: { id: true } }),
     ]);
     if (emailTaken) throw new ConflictException('Ya existe una cuenta con ese correo');
-    if (nitTaken) throw new ConflictException('Ese NIT ya está registrado');
+    if (documentTaken) throw new ConflictException(duplicateDocumentMessage(isNit));
 
     const passwordHash = await this.hasher.hash(dto.password);
     try {
@@ -38,15 +40,14 @@ export class AuthService {
       const user = await this.prisma.user.create({
         data: {
           email: dto.email,
-          // propietario: nombre completo (natural) o razón social (jurídica); la cédula solo existe en persona natural
-          name: dto.role === 'PERSONA_NATURAL' ? dto.ownerName : dto.legalName,
-          documentNumber: dto.role === 'PERSONA_NATURAL' ? dto.documentNumber : null,
+          // propietario: nombre completo (natural) o nombre del representante (jurídica); cedula_o_nit: su cédula o su NIT
+          name: isNit ? dto.representativeName : dto.ownerName,
+          documentNumber: document,
           passwordHash,
           role: dto.role,
           business: {
             create: {
-              name: dto.businessName,
-              nit,
+              name: isNit ? dto.legalName : dto.businessName, // la razón social es el nombre de la empresa en el buscador
               categoryId: dto.categoryId,
               description: dto.description,
               phone: dto.phone,
@@ -59,8 +60,8 @@ export class AuthService {
       });
       return this.session(toProfile(user));
     } catch (error) {
-      // Dos registros simultáneos con el mismo correo/NIT: lo resuelve la restricción UNIQUE.
-      if (isUniqueViolation(error)) throw new ConflictException('El correo o el NIT ya están registrados');
+      // Dos registros simultáneos con el mismo correo o documento: lo resuelven los índices únicos.
+      if (isUniqueViolation(error)) throw new ConflictException(`El correo o ${isNit ? 'el NIT' : 'la cédula'} ya están registrados`);
       throw error;
     }
   }

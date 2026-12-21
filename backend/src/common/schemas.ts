@@ -15,6 +15,22 @@ export const municipalityCodeSchema = z.string().regex(/^\d{5}$/, 'Código de mu
 export const phoneSchema = z.string().trim().regex(/^3\d{9}$/, 'Escribe un celular colombiano de 10 dígitos');
 
 /**
+ * Página web del negocio (opcional). Acepta "minegocio.com" o "www.minegocio.com" y la guarda
+ * como "https://minegocio.com". Solo http(s) y con un dominio real (con punto): así un enlace
+ * "javascript:" o "data:" nunca llega a la ficha pública. Vacío = sin página web (null).
+ */
+export const websiteSchema = z
+  .string()
+  .trim()
+  .transform((v) => (v === '' ? null : /^https?:\/\//i.test(v) ? v : `https://${v}`))
+  .pipe(
+    z
+      .url({ protocol: /^https?$/, hostname: z.regexes.domain, error: 'Escribe una página web válida (ej. www.minegocio.com)' })
+      .max(200, 'La dirección de la página web es demasiado larga')
+      .nullable(),
+  );
+
+/**
  * Imagen enviada por el frontend: JPEG, PNG o WebP comprimida en el navegador y codificada en base64.
  * Almacenamiento temporal (en la base de datos) hasta definir Supabase Storage.
  * ~1,5 MB de texto ≈ 1,1 MB de imagen.

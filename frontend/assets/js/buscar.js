@@ -1,6 +1,5 @@
 /* ============================================================
    Merxys · Buscador público (index.html)
-   El visitante no necesita cuenta: busca como en Google.
    ============================================================ */
 'use strict';
 
@@ -23,11 +22,69 @@ async function loadPlaces() {
     for (const form of [$('#searchHome'), $('#searchTop')]) {
       form.elements.place.insertAdjacentHTML('beforeend', html);
       form.elements.place.value = state.place;
+      markPlace(form);
     }
   } catch { /* sin conexión: se puede buscar en toda Colombia */ }
 }
 
 /* ---------- Construcción de la interfaz ---------- */
+/** En el celular el filtro de lugar es solo un ícono: se pinta de rojo cuando hay un lugar elegido. */
+function markPlace(form) {
+  const select = form.elements.place, label = $('.sb-place', form);
+  label.classList.toggle('has-place', !!select.value);
+  label.title = select.value ? 'Ubicación: ' + select.selectedOptions[0].textContent.trim() : 'Ubicación: toda Colombia';
+}
+
+/* ---------- Recomendaciones ---------- */
+const SUGGESTIONS = ['comida en Sogamoso', 'portátiles', 'veterinaria', 'ferretería en Sogamoso', 'barbería en Duitama'];
+const RECENT_KEY = 'merxys.recent.v1';
+/** Últimas búsquedas de este navegador (solo una comodidad: si el navegador no deja guardar, no pasa nada). */
+function recentSearches() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
+}
+function rememberSearch(q) {
+  if (!q) return;
+  const list = [q, ...recentSearches().filter(x => Store.norm(x) !== Store.norm(q))].slice(0, 5);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* sin almacenamiento */ }
+}
+
+/**
+ * Menú de recomendaciones bajo el buscador: aparece cuando el cuadro está vacío
+ * (al tocarlo o al borrar lo escrito) y desaparece al escribir.
+ */
+function suggestPanel(form, input) {
+  const panel = document.createElement('div');
+  panel.className = 'sb-suggest';
+  panel.hidden = true;
+  form.append(panel);
+  const show = () => {
+    const recent = recentSearches();
+    const tips = SUGGESTIONS.filter(t => !recent.some(r => Store.norm(r) === Store.norm(t)));
+    const row = (q, ico) => `<button type="button" class="sb-suggest-item" data-q="${esc(q)}">${icon(ico, 16)}<span>${esc(q)}</span></button>`;
+    panel.innerHTML = (recent.length ? `<p class="sb-suggest-title">Búsquedas recientes</p>${recent.map(q => row(q, 'clock')).join('')}` : '')
+      + `<p class="sb-suggest-title">Te recomendamos buscar</p>${tips.map(q => row(q, 'search')).join('')}`;
+    panel.hidden = false;
+  };
+  const hide = () => { panel.hidden = true; };
+  // mousedown: elegir una opción antes de que el cuadro pierda el foco y cierre el menú
+  panel.addEventListener('mousedown', e => e.preventDefault());
+  panel.addEventListener('click', e => {
+    const item = e.target.closest('[data-q]');
+    if (!item) return;
+    hide();
+    input.value = item.dataset.q;
+    input.dispatchEvent(new Event('input'));
+    go({ q: item.dataset.q, cat: '', place: '' });
+    input.blur();
+  });
+  input.addEventListener('focus', () => { if (!input.value.trim()) show(); });
+  input.addEventListener('input', () => (input.value.trim() ? hide() : show()));
+  input.addEventListener('blur', hide);
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+  form.addEventListener('submit', hide);
+  return { show, hide };
+}
+
 function searchboxHTML(compact) {
   return `
     <span class="sb-ico">${icon('search', compact ? 18 : 20)}</span>
@@ -46,13 +103,18 @@ function setupSearchbox(form, compact) {
   const input = form.elements.q, clear = $('.sb-clear', form);
   const sync = () => { clear.hidden = !input.value; };
   input.addEventListener('input', sync);
-  clear.onclick = () => { input.value = ''; sync(); input.focus(); };
-  form.elements.place.onchange = () => { if (!compact && !input.value.trim()) return; form.requestSubmit(); };
+  // En la barra de resultados, limpiar el buscador muestra las recomendaciones.
+  // (En la portada ya están visibles debajo del buscador.)
+  const suggest = compact ? suggestPanel(form, input) : null;
+  clear.onclick = () => { input.value = ''; sync(); input.focus(); suggest?.show(); };
+  form.elements.place.onchange = () => { markPlace(form); if (!compact && !input.value.trim()) return; form.requestSubmit(); };
   form.onsubmit = e => {
     e.preventDefault();
     const q = input.value.trim(), place = form.elements.place.value;
     if (!q && !place && !state.cat && !compact) { input.focus(); return; }
-    go({ q, place, cat: compact ? state.cat : '' });
+    // La categoría elegida se conserva solo si se cambia el lugar; una búsqueda nueva busca en todo
+    // (antes "pizza" después de tocar "Belleza" buscaba solo en Belleza y no encontraba nada).
+    go({ q, place, cat: compact && q === state.q ? state.cat : '' });
   };
 }
 
@@ -70,8 +132,7 @@ function renderAuthLinks() {
 }
 
 function renderHome() {
-  const tips = ['comida en Sogamoso', 'portátiles', 'veterinaria', 'ferretería en Sogamoso', 'barbería en Duitama'];
-  $('#suggest').innerHTML = tips.map(t => `<button class="suggest-item" data-q="${esc(t)}">${icon('search', 14)}${esc(t)}</button>`).join('');
+  $('#suggest').innerHTML = SUGGESTIONS.map(t => `<button class="suggest-item" data-q="${esc(t)}">${icon('search', 14)}${esc(t)}</button>`).join('');
   $$('#suggest [data-q]').forEach(b => b.onclick = () => go({ q: b.dataset.q, cat: '', place: '' }));
 
   $('#shortcuts').innerHTML = Store.categories.map(c => `
@@ -85,6 +146,7 @@ function renderHome() {
 /* ---------- Navegación con URL compartible ---------- */
 function go(next, replace) {
   Object.assign(state, next);
+  rememberSearch(state.q);
   const p = new URLSearchParams();
   if (state.q) p.set('q', state.q);
   if (state.cat) p.set('cat', state.cat);
@@ -111,6 +173,7 @@ async function render() {
   for (const form of [$('#searchHome'), $('#searchTop')]) {
     form.elements.q.value = state.q;
     form.elements.place.value = state.place;
+    markPlace(form);
     $('.sb-clear', form).hidden = !state.q;
   }
   if (!searching) { document.title = 'Merxys · Encuentra negocios cerca de ti'; return; }
@@ -152,7 +215,8 @@ async function render() {
   const whereName = placeName || data.place; // filtro elegido o lugar escrito ("comida en Sogamoso")
   const where = whereName ? ` en <b>${esc(whereName)}</b>` : '';
   const what = state.q ? ` para <b>“${esc(state.q)}”</b>` : state.cat ? ` en <b>${esc(Store.category(state.cat).name)}</b>` : '';
-  $('#resultsMeta').innerHTML = `${data.total} ${data.total === 1 ? 'negocio encontrado' : 'negocios encontrados'}${what}${where}`;
+  $('#resultsMeta').innerHTML = `${data.total} ${data.total === 1 ? 'negocio encontrado' : 'negocios encontrados'}${what}${where}`
+    + (data.partial ? `<span class="results-note">Ninguno tiene todas las palabras: estos coinciden con parte de tu búsqueda.</span>` : '');
 
   if (!results.length) {
     $('#resultsList').innerHTML = `<div class="empty">
@@ -181,6 +245,8 @@ async function render() {
         ${shown.length ? `<div class="result-products">${shown.map(p => `<span class="pchip${matched.includes(p) ? ' hit' : ''}">${esc(p.name)} <b>${formatCOP(p.price)}</b></span>`).join('')}${productCount > shown.length ? `<span class="pchip more">+${productCount - shown.length}</span>` : ''}</div>` : ''}
         <div class="result-links">
           <a href="tel:+57${esc(b.phone)}">${icon('phone', 15)}Llamar</a>
+          <a href="mailto:${esc(b.email)}">${icon('mail', 15)}Correo</a>
+          ${webUrl(b.website) ? `<a href="${esc(b.website)}" target="_blank" rel="noopener noreferrer nofollow">${icon('globe', 15)}Página web</a>` : ''}
           <span>${icon('pin', 15)}${esc(b.address)}</span>
           <span>${icon('clock', 15)}${esc(b.hours || 'Horario no indicado')}</span>
         </div>
@@ -243,12 +309,14 @@ async function openBusiness(id) {
           <a class="btn btn-primary" href="tel:+57${esc(b.phone)}">${icon('phone', 17)}Llamar</a>
           <a class="btn btn-soft" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>
           <a class="btn btn-soft" href="mailto:${esc(b.email)}">${icon('mail', 17)}Correo</a>
+          ${webUrl(b.website) ? `<a class="btn btn-soft" href="${esc(b.website)}" target="_blank" rel="noopener noreferrer nofollow">${icon('globe', 17)}Página web</a>` : ''}
         </div>
         <ul class="biz-info">
           <li>${icon('pin', 18)}<span>${esc(b.address)} · ${esc(b.city)}</span></li>
           <li>${icon('clock', 18)}<span>${esc(b.hours || 'Horario no indicado')}</span></li>
           <li>${icon('phone', 18)}<span>${esc(b.phone)}</span></li>
           <li>${icon('mail', 18)}<span>${esc(b.email)}</span></li>
+          ${webUrl(b.website) ? `<li>${icon('globe', 18)}<span>${webLink(b.website)}</span></li>` : ''}
         </ul>
         <section class="biz-products">
           <div class="biz-products-head">
@@ -268,17 +336,19 @@ async function openBusiness(id) {
 }
 
 /* ---------- Arranque ---------- */
-$$('.mark-slot').forEach(s => s.outerHTML = LOGO);
 $('#promoIco').innerHTML = icon('store', 22);
 setupSearchbox($('#searchHome'), false);
 setupSearchbox($('#searchTop'), true);
 renderAuthLinks();
-renderHome();
 readURL();
-render();
 loadPlaces();
 window.addEventListener('popstate', () => { readURL(); render(); });
 window.addEventListener('scroll', () => $('#topnav').classList.toggle('scrolled', scrollY > 4), { passive: true });
 
-const preview = new URLSearchParams(location.search).get('negocio');
-if (preview) openBusiness(preview);
+// Los tipos de negocio vienen de la API (también los que crea el administrador): se pinta al tenerlos.
+Store.loadCategories().then(() => {
+  renderHome();
+  render();
+  const preview = new URLSearchParams(location.search).get('negocio');
+  if (preview) openBusiness(preview);
+});

@@ -47,6 +47,7 @@ const ICONS = {
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   tagSmall: '<path d="M12 3H4a1 1 0 0 0-1 1v8l9 9 9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/>',
   // categorías
   belleza: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   comida: '<path d="M4 3v7a3 3 0 0 0 3 3v8"/><path d="M10 3v7a3 3 0 0 1-3 3"/><path d="M7 3v6"/><path d="M17 21V3c-2.2 1-4 3.5-4 7v4h4"/>',
@@ -60,18 +61,25 @@ const ICONS = {
   vehiculos: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><path d="M3 12h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5"/>',
   agropecuario: '<path d="M12 21v-9"/><path d="M12 12C12 7 8 4 3 4c0 5 4 8 9 8z"/><path d="M12 10c0-4 3-7 9-7 0 5-3 8-9 8"/>',
   inmobiliario: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/><path d="M10 21v-6h4v6"/>',
+  otro: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   veterinarias: '<circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.05Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/>'
 };
 const icon = (name, size = 20, cls = '') =>
   `<svg class="ico ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
-const LOGO = `<svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--red)"/><path d="M9 22V11l7 6.5 7-6.5v11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /* ---------- Formatos ---------- */
 const formatCOP = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO');
 const initials = name => String(name || '?').trim().split(/\s+/)
   .filter(w => !/^(el|la|los|las|de|del|y|&|dr\.?|dra\.?)$/i.test(w) && /[a-záéíóúñ0-9]/i.test(w))
   .slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+/** Página web del negocio: solo direcciones http(s) (la API ya lo valida); '' si no hay. */
+const webUrl = url => /^https?:\/\/[^\s]+$/i.test(url || '') ? url : '';
+/** "https://www.minegocio.com/" -> "www.minegocio.com" (texto visible del enlace). */
+const webLabel = url => String(url || '').replace(/^https?:\/\//i, '').replace(/\/$/, '');
+/** Enlace seguro a la página web: pestaña nueva, sin dar acceso a esta página. */
+const webLink = (url, text = webLabel(url)) =>
+  webUrl(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(text)}</a>` : '';
 const formatDate = iso => new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
 function timeAgo(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
@@ -154,6 +162,47 @@ function alertBox({ tone = 'danger', iconName = 'alert', title, message, primary
 }
 const confirmBox = opts => alertBox({ secondary: 'Cancelar', ...opts });
 
+/* ---------- Nueva categoría (tipo de negocio) ----------
+   La usan el administrador y el dueño del negocio. Resuelve con la categoría creada
+   ({ id, name, icon… }) o con null si se cancela. */
+function categoryDialog() {
+  return new Promise(resolve => {
+    let created = null;
+    const d = Modal.open({
+      size: 'sm',
+      title: 'Agregar categoría',
+      subtitle: 'Si tu tipo de negocio no está en la lista, agrégalo. Quedará disponible en el registro, en los perfiles y en el buscador.',
+      body: `<form id="categoryForm" class="stack" novalidate>
+        <label class="field"><span>Nombre</span>
+          <input class="input" name="name" required maxlength="60" placeholder="Ej. Mascotas"></label>
+        <label class="field"><span>Otros nombres <small>· opcional</small></span>
+          <input class="input" name="keywords" maxlength="300" placeholder="Ej. tienda de mascotas, accesorios">
+          <small>Palabras con las que la gente busca esta categoría. Buscar una de ellas mostrará todos sus negocios.</small></label>
+        <p class="form-error" role="alert"></p></form>`,
+      footer: `<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" form="categoryForm">Agregar</button>`
+    });
+    d.addEventListener('close', () => resolve(created), { once: true });
+    const form = $('#categoryForm', d);
+    const err = $('.form-error', form);
+    form.elements.name.focus();
+    form.onsubmit = async e => {
+      e.preventDefault();
+      err.textContent = '';
+      const name = form.elements.name.value.replace(/\s+/g, ' ').trim();
+      const keywords = form.elements.keywords.value.trim();
+      if (!name) { err.textContent = 'Escribe el nombre de la categoría.'; return form.elements.name.focus(); }
+      const same = Store.categories.find(c => Store.norm(c.name) === Store.norm(name));
+      if (same) { err.textContent = `Ya existe la categoría “${same.name}”: elígela en la lista.`; return form.elements.name.focus(); }
+      const submit = $('[form=categoryForm]', d);
+      submit.disabled = true;
+      try { created = await Store.createCategory(name, keywords); }
+      catch (e2) { err.textContent = e2.message; return; }
+      finally { submit.disabled = false; }
+      Modal.close(); // dispara 'close' y resuelve con la categoría creada
+    };
+  });
+}
+
 /* ---------- Toasts ---------- */
 function toast(message, tone = 'ok') {
   let wrap = $('.toasts');
@@ -198,7 +247,6 @@ function hydrateIcons(root = document) {
     if (el.tagName === 'SPAN' && !el.textContent.trim()) el.outerHTML = svg;
     else { el.insertAdjacentHTML('afterbegin', svg); el.removeAttribute('data-icon'); }
   });
-  $$('.mark-slot', root).forEach(s => s.outerHTML = LOGO);
 }
 
 /* ---------- Layout de panel: menú móvil ---------- */

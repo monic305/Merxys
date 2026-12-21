@@ -77,7 +77,8 @@ if (loginForm) {
 const regForm = $('#registerForm');
 if (regForm) {
   const f = regForm.elements;
-  $('#catSelect').append(...Store.categories.map(c => new Option(c.name, c.id)));
+  // Tipos de negocio desde la API (incluye los que agregue el administrador)
+  Store.loadCategories().then(cats => $('#catSelect').append(...cats.map(c => new Option(c.name, c.id))));
 
   // Departamento -> solo sus municipios (datos DIVIPOLA servidos por la API)
   const deptSelect = $('#deptSelect'), munSelect = $('#munSelect');
@@ -113,7 +114,6 @@ if (regForm) {
       $$('input', field).forEach(i => i.disabled = !active); // los deshabilitados no se validan ni se envían
     });
     const juridica = person === 'PERSONA_JURIDICA';
-    $('#businessNameLabel').textContent = juridica ? 'Nombre comercial' : 'Nombre del negocio';
     $('#lockNote').textContent = juridica
       ? 'El NIT se usa para verificar tu empresa y no podrá modificarse después.'
       : 'Tu cédula se usa para verificar tu negocio y no podrá modificarse después.';

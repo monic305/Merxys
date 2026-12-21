@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Registra tu negocio · Merxys</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,300..700&display=swap">
@@ -17,7 +18,7 @@
 <body>
   <div class="auth">
     <aside class="auth-side">
-      <a class="brand" href="index.html"><span class="mark-slot"></span>Merxys</a>
+      <a class="brand" href="index.html" title="Ir al inicio"><img class="brand-logo" src="img/logo-merxys.png" alt="Merxys · Directorio virtual de comercio y servicios" width="900" height="251"></a>
       <div>
         <h2>Pon tu negocio en el <em>mapa</em> en dos minutos.</h2>
         <p>Regístrate gratis. Verificamos cada negocio para que quienes buscan confíen en lo que encuentran.</p>
@@ -67,14 +68,17 @@
                 <input class="input" name="ownerName" autocomplete="name" required maxlength="80" placeholder="Ej. María Fernanda Gómez"></label>
               <label class="field" data-person="PERSONA_NATURAL"><span>Número de cédula</span>
                 <input class="input" name="documentNumber" inputmode="numeric" required maxlength="12" placeholder="Sin puntos"></label>
+              <label class="field" data-person="PERSONA_NATURAL"><span>Nombre del negocio</span>
+                <input class="input" name="businessName" required maxlength="75" placeholder="Ej. Asadero El Fogón"></label>
               <!-- Persona jurídica -->
               <label class="field" data-person="PERSONA_JURIDICA"><span>Razón social</span>
-                <input class="input" name="legalName" autocomplete="organization" required maxlength="120" placeholder="Ej. Inversiones El Fogón S.A.S."></label>
+                <input class="input" name="legalName" autocomplete="organization" required maxlength="120" placeholder="Ej. Inversiones El Fogón S.A.S.">
+                <small>Es el nombre con el que tu empresa aparece en el buscador.</small></label>
               <label class="field" data-person="PERSONA_JURIDICA"><span>NIT</span>
                 <input class="input" name="nit" required maxlength="15" placeholder="900123456-7"></label>
+              <label class="field" data-person="PERSONA_JURIDICA"><span>Nombre del representante</span>
+                <input class="input" name="representativeName" autocomplete="name" required maxlength="80" placeholder="Ej. Carlos Andrés Pérez"></label>
               <!-- Ambos -->
-              <label class="field"><span id="businessNameLabel">Nombre del negocio</span>
-                <input class="input" name="businessName" required maxlength="75" placeholder="Ej. Asadero El Fogón"></label>
               <div class="grid-2">
                 <label class="field"><span>Correo electrónico</span>
                   <input class="input" name="email" type="email" autocomplete="email" required maxlength="120" placeholder="tucorreo@negocio.co"></label>

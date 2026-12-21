@@ -81,7 +81,8 @@ function startAdmin() {
         { href: '#/negocios', icon: 'store', label: 'Todos los negocios', count: s.total },
         { href: '#/bloqueados', icon: 'ban', label: 'Cuentas bloqueadas', count: s.bloqueados }
       ] },
-      { title: 'Tipos de negocio', items: s.porCategoria.map(c => ({ href: '#/categoria/' + c.id, icon: c.icon, label: c.name, count: c.total })) },
+      { title: 'Tipos de negocio', action: { icon: 'plus', label: 'Agregar categoría', onClick: openCategoryForm },
+        items: s.porCategoria.map(c => ({ href: '#/categoria/' + c.id, icon: c.icon, label: c.name, count: c.total })) },
       { title: 'Cuenta', items: [
         { href: '#/perfil', icon: 'user', label: 'Mi perfil' },
         { href: 'index.html', icon: 'external', label: 'Ver buscador público', external: true }
@@ -145,6 +146,7 @@ function startAdmin() {
         <section class="panel">
           <div class="panel-head">
             <div><h2>Negocios por tipo</h2><p>Toca un tipo para ver los negocios que pertenecen a él</p></div>
+            <button type="button" class="btn btn-soft btn-sm" id="addCategory">${icon('plus', 16)}Agregar categoría</button>
           </div>
           <div class="panel-body">
             <div class="cat-grid">
@@ -186,6 +188,15 @@ function startAdmin() {
           </section>
         </div>
       </div>`;
+    $('#addCategory').onclick = openCategoryForm;
+  }
+
+  /* ---------- Nueva categoría (ventana compartida en ui.js) ---------- */
+  async function openCategoryForm() {
+    const created = await categoryDialog();
+    if (!created) return;
+    toast(`Categoría “${created.name}” agregada`);
+    location.hash = '#/categoria/' + encodeURIComponent(created.id);
   }
 
   /* ---------- Listas: por verificar, todos, bloqueados y por tipo ---------- */
@@ -283,6 +294,13 @@ function startAdmin() {
     const c = Store.category(b.category);
     const item = (label, value, ic, full) =>
       `<div${full ? ' class="full"' : ''}><dt>${ic ? icon(ic, 14) : ''}${label}</dt><dd>${esc(value) || '<span class="muted">No indicado</span>'}</dd></div>`;
+    // Página web junto al correo (enlace que abre en otra pestaña)
+    const webItem = `<div><dt>${icon('globe', 14)}Página web</dt><dd>${webLink(b.website) || '<span class="muted">No indicada</span>'}</dd></div>`;
+    // NIT o cédula con botón para corregirlo (solo el administrador puede cambiarlos)
+    const legalLabel = b.ownerKind === 'juridica' ? 'NIT' : 'Cédula';
+    const legalItem = value => `<div><dt>${icon('idcard', 14)}${legalLabel}</dt>
+      <dd class="dd-edit">${esc(value) || '<span class="muted">No indicado</span>'}
+        <button type="button" class="act" data-legal title="Corregir ${legalLabel.toLowerCase()}" aria-label="Corregir ${legalLabel.toLowerCase()}">${icon('edit', 16)}</button></dd></div>`;
 
     const footer = {
       pendiente: `
@@ -313,18 +331,20 @@ function startAdmin() {
         ${b.ownerKind === 'juridica' ? `
         <h3 class="section-title">Persona jurídica</h3>
         <dl class="dl">
-          ${item('Razón social', b.owner, 'store')}${item('NIT', b.nit, 'idcard')}
-          ${item('Correo', b.email, 'mail')}${item('Celular', b.phone, 'phone')}
+          ${item('Razón social', b.name, 'store')}${legalItem(b.nit)}
+          ${item('Nombre del representante', b.owner, 'user')}${item('Celular', b.phone, 'phone')}
+          ${item('Correo', b.email, 'mail')}${webItem}
         </dl>` : `
         <h3 class="section-title">Persona natural</h3>
         <dl class="dl">
-          ${item('Nombre completo', b.owner, 'user')}${item('Cédula', b.cedula, 'idcard')}
-          ${item('Correo', b.email, 'mail')}${item('Celular', b.phone, 'phone')}
+          ${item('Nombre completo', b.owner, 'user')}${legalItem(b.cedula)}
+          ${item('Correo', b.email, 'mail')}${webItem}
+          ${item('Celular', b.phone, 'phone')}
         </dl>`}
 
         <h3 class="section-title">Negocio</h3>
         <dl class="dl">
-          ${item(b.ownerKind === 'juridica' ? 'Nombre comercial' : 'Nombre del negocio', b.name, 'store')}${item('Tipo de negocio', c.name, c.icon)}
+          ${b.ownerKind === 'juridica' ? '' : item('Nombre del negocio', b.name, 'store')}${item('Tipo de negocio', c.name, c.icon)}
           ${item('Dirección', `${b.address} · ${b.city}, ${b.dept}`, 'pin', true)}
           ${item('Horario', b.hours, 'clock', true)}
           ${item('Descripción', b.description, '', true)}
@@ -357,6 +377,45 @@ function startAdmin() {
       act(Store.reject, `Se bloqueó la cuenta de ${b.owner}`, 'bad');
     });
     $('[data-unblock]', d)?.addEventListener('click', () => act(Store.unblock, 'Cuenta desbloqueada. El negocio volvió a “Por verificar”'));
+    $('[data-legal]', d).addEventListener('click', () => openLegalForm(b));
+  }
+
+  /* ---------- Corregir NIT (persona jurídica) o cédula (persona natural) ---------- */
+  function openLegalForm(b) {
+    const juridica = b.ownerKind === 'juridica';
+    const label = juridica ? 'NIT' : 'cédula';
+    const d = Modal.open({
+      size: 'sm',
+      title: `Corregir ${label}`,
+      subtitle: `${b.name} · ${juridica ? 'persona jurídica' : 'persona natural'}`,
+      body: `<form id="legalForm" class="stack" novalidate>
+        <label class="field"><span>${juridica ? 'NIT' : 'Cédula'}</span>
+          <input class="input" name="value" required inputmode="numeric" maxlength="${juridica ? 15 : 12}"
+            placeholder="${juridica ? 'Ej. 900123456-7' : 'Solo números'}" value="${esc(juridica ? b.nit : b.cedula)}"></label>
+        <div class="verify-box">${icon('alert', 18)}<div>Cambia este dato solo si confirmaste el correcto con un documento (${juridica ? 'RUT o certificado del RUES' : 'cédula del propietario'}). El dueño del negocio no puede modificarlo.</div></div>
+        <p class="form-error" role="alert"></p></form>`,
+      footer: `<button type="button" class="btn btn-ghost" data-back>Volver a la ficha</button><button class="btn btn-primary" form="legalForm">Guardar</button>`
+    });
+    const form = $('#legalForm', d);
+    const input = form.elements.value;
+    const err = $('.form-error', form);
+    $('[data-back]', d).onclick = () => openBusiness(b.id);
+    input.select();
+    form.onsubmit = async e => {
+      e.preventDefault();
+      err.textContent = '';
+      const value = juridica ? input.value.replace(/[.\s]/g, '') : input.value.trim();
+      if (juridica && !/^\d{6,12}-?\d?$/.test(value)) { err.textContent = 'Revisa el NIT (ej. 900123456-7).'; return input.focus(); }
+      if (!juridica && !/^\d{6,12}$/.test(value)) { err.textContent = 'La cédula debe tener solo números (6 a 12 dígitos).'; return input.focus(); }
+      const submit = $('[form=legalForm]', d);
+      submit.disabled = true;
+      try { await Store.updateLegalId(b.id, juridica ? { nit: value } : { documentNumber: value }); }
+      catch (e2) { err.textContent = e2.message; return; }
+      finally { submit.disabled = false; }
+      toast(`${juridica ? 'NIT' : 'Cédula'} actualizado${juridica ? '' : 'a'}`);
+      route();             // refresca las tablas (el buscador del panel también usa NIT y cédula)
+      openBusiness(b.id);  // vuelve a la ficha con el dato nuevo
+    };
   }
 
   /* ---------- Perfil del administrador ---------- */

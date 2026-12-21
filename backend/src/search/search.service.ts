@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { normalizeText } from '../common/text.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { productSelect, publicBusinessSelect, toProduct, toPublicBusiness } from '../businesses/business.mapper.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { jsWordPattern, splitPlace, sqlWordPattern, toSearchTokens } from './search-text.js';
@@ -28,8 +29,11 @@ interface Match {
  *   4 = nombre de la categoría ("belleza", "comida"…): trae la categoría completa
  *   3 = categoría o descripción de un producto
  *   2 = descripción del negocio            1 = parecido con errores de ortografía (pg_trgm)
- * Un negocio aparece solo si TODAS las palabras coinciden en algún campo,
- * y aparece una sola vez aunque coincidan varios de sus productos.
+ * Primero se exige que TODAS las palabras coincidan en algún campo (lo más preciso).
+ * Si así no hay ningún resultado y se escribieron varias palabras ("comida rápida",
+ * "tienda de ropa"), se muestran los negocios que coinciden con ALGUNA, primero los que
+ * coinciden con más palabras; la respuesta lo indica con interpreted.partial = true.
+ * Cada negocio aparece una sola vez aunque coincidan varios de sus productos.
  * Si se escribió algo pero no quedó ninguna palabra útil, no hay resultados (no se listan todos).
  */
 @Injectable()
@@ -42,7 +46,10 @@ export class SearchService {
     const tokens = toSearchTokens(text);
 
     const wroteSomething = text.trim().length > 0;
-    const matches = tokens.length ? await this.match(tokens, location) : wroteSomething ? [] : await this.browse(location);
+    let matches = tokens.length ? await this.match(tokens, location, true) : wroteSomething ? [] : await this.browse(location);
+    // Varias palabras y ninguna coincidencia completa: mejor mostrar lo que coincide en parte que nada.
+    const partial = matches.length === 0 && tokens.length > 1;
+    if (partial) matches = await this.match(tokens, location, false);
 
     // Conteo por categoría ANTES de filtrar por categoría: alimenta las pestañas del frontend.
     const categoryCounts: Record<string, number> = {};
@@ -58,7 +65,7 @@ export class SearchService {
       page: query.page,
       limit: query.limit,
       categoryCounts,
-      interpreted: { tokens, place: location.label },
+      interpreted: { tokens, place: location.label, partial: partial && matches.length > 0 },
     };
   }
 
@@ -111,8 +118,10 @@ export class SearchService {
    * Cada palabra viaja como parámetro junto con su patrón de palabra completa (\m…\M);
    * nada del texto del visitante se concatena en el SQL.
    */
-  private match(tokens: string[], loc: LocationFilter): Promise<Match[]> {
+  private match(tokens: string[], loc: LocationFilter, requireAll: boolean): Promise<Match[]> {
     const patterns = tokens.map(sqlWordPattern);
+    // Todas las palabras (bool_and) o al menos una (bool_or): fragmentos fijos, nunca texto del visitante.
+    const having = requireAll ? Prisma.sql`bool_and(s.points > 0)` : Prisma.sql`bool_or(s.points > 0)`;
     return this.prisma.$queryRaw<Match[]>`
       WITH q AS (SELECT * FROM unnest(${tokens}::text[], ${patterns}::text[]) AS t(tok, rx))
       SELECT b.id, b.categoria_id AS "categoryId", SUM(s.points)::int AS score
@@ -140,8 +149,8 @@ export class SearchService {
         AND (${loc.departmentCode}::text IS NULL OR m.departamento_codigo = ${loc.departmentCode})
         AND (${loc.municipalityCodes}::text[] IS NULL OR b.municipio_codigo = ANY(${loc.municipalityCodes}::text[]))
       GROUP BY b.id, b.nombre_negocio, b.categoria_id
-      HAVING bool_and(s.points > 0)
-      ORDER BY score DESC, b.nombre_negocio ASC
+      HAVING ${having}
+      ORDER BY count(*) FILTER (WHERE s.points > 0) DESC, score DESC, b.nombre_negocio ASC
       LIMIT 1000`;
   }
 

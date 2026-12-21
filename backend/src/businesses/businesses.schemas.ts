@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { departmentCodeSchema, imageDataUrlSchema, municipalityCodeSchema, phoneSchema, requiredText } from '../common/schemas.js';
+import { departmentCodeSchema, imageDataUrlSchema, municipalityCodeSchema, phoneSchema, requiredText, websiteSchema } from '../common/schemas.js';
 import { cleanSpaces } from '../common/text.js';
 
 /**
@@ -8,10 +8,11 @@ import { cleanSpaces } from '../common/text.js';
  */
 export const updateBusinessSchema = z
   .strictObject({
-    name: requiredText(75),
+    name: requiredText(120), // nombre del negocio (75 en el registro) o razón social (120)
     categoryId: z.string().min(1).max(40),
     description: requiredText(400),
     hours: z.string().transform(cleanSpaces).pipe(z.string().max(80)).nullable(),
+    website: websiteSchema.nullable(), // "" o null = quitar la página web
     phone: phoneSchema,
     address: requiredText(100),
     departmentCode: departmentCodeSchema,

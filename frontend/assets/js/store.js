@@ -13,9 +13,11 @@
 
 const SUPPORT_EMAIL = 'soporte@merxys.co';
 
-/* ---------- Tipos de negocio: datos de interfaz (íconos y sugerencias) ----------
-   Los ids y nombres coinciden con la tabla `categories` del backend; las palabras
-   clave del buscador viven solo en el backend. */
+/* ---------- Tipos de negocio ----------
+   La lista REAL sale de la API (GET /categories, tabla `categorias`): ahí están también
+   las que crea el administrador. Esta lista local solo aporta el ícono y las sugerencias
+   de categorías de producto de las 13 iniciales, y sirve de respaldo si la API no responde.
+   Una categoría nueva usa el ícono genérico y no trae sugerencias. */
 const CATEGORIES = [
   { id: 'belleza', name: 'Belleza', icon: 'belleza', productTypes: ['Servicios', 'Cabello', 'Uñas', 'Facial', 'Productos'] },
   { id: 'comida', name: 'Comida', icon: 'comida', productTypes: ['Platos fuertes', 'Entradas', 'Bebidas', 'Postres', 'Combos'] },
@@ -29,9 +31,13 @@ const CATEGORIES = [
   { id: 'vehiculos', name: 'Lujos para vehículos', icon: 'vehiculos', productTypes: ['Accesorios', 'Sonido', 'Iluminación', 'Estética'] },
   { id: 'agropecuario', name: 'Agropecuario', icon: 'agropecuario', productTypes: ['Semillas', 'Fertilizantes', 'Concentrados', 'Herramientas'] },
   { id: 'inmobiliario', name: 'Inmobiliario', icon: 'inmobiliario', productTypes: ['Arriendo', 'Venta', 'Lotes', 'Locales'] },
-  { id: 'veterinarias', name: 'Veterinarias', icon: 'veterinarias', productTypes: ['Consultas', 'Alimento', 'Accesorios', 'Peluquería'] }
+  { id: 'veterinarias', name: 'Veterinarias', icon: 'veterinarias', productTypes: ['Consultas', 'Alimento', 'Accesorios', 'Peluquería'] },
+  { id: 'otro', name: 'Otro', icon: 'otro', productTypes: ['Productos', 'Servicios'] } // siempre de última
 ];
 const UNKNOWN_CATEGORY = { id: '', name: 'Otro', icon: 'store', productTypes: [] };
+/** { id, name } de la API + ícono y sugerencias locales (si las hay). */
+const withCategoryUi = c => ({ ...UNKNOWN_CATEGORY, ...CATEGORIES.find(x => x.id === c.id), id: c.id, name: c.name });
+let categoryList = CATEGORIES; // se reemplaza con la lista de la API al cargarla
 
 const SESSION_KEY = 'merxys.session.v2';
 
@@ -98,7 +104,7 @@ const Store = (() => {
     return {
       id: b.id, name: b.name, category: b.category.id, description: b.description,
       city: b.municipality.name, dept: b.department.name, municipalityCode: b.municipality.code, departmentCode: b.department.code,
-      status: STATUS_TO_UI[b.status], phone: b.phone, email: b.email, address: b.address, hours: b.hours || '',
+      status: STATUS_TO_UI[b.status], phone: b.phone, email: b.email, address: b.address, hours: b.hours || '', website: b.website || '',
       logo: b.logoUrl, photo: b.coverUrl, createdAt: b.createdAt, verifiedAt: b.verifiedAt,
       // Solo en vistas privadas (dueño y administrador):
       nit: b.nit, owner: b.owner?.name, cedula: b.owner?.documentNumber, ownerId: b.owner?.id, ownerKind: KIND_TO_UI[b.owner?.role],
@@ -113,8 +119,11 @@ const Store = (() => {
 
   return {
     ApiError, norm,
-    categories: CATEGORIES,
-    category: id => CATEGORIES.find(c => c.id === id) || UNKNOWN_CATEGORY,
+    get categories() { return categoryList; },
+    category: id => categoryList.find(c => c.id === id) || UNKNOWN_CATEGORY,
+    /** Carga los tipos de negocio de la API (una vez por página). Sin conexión, deja la lista local. */
+    loadCategories: () => once('cats', async () => { categoryList = (await api('/categories')).map(withCategoryUi); })
+      .catch(() => {}).then(() => categoryList),
 
     /* ----- Sesión (POST /auth/login, POST /auth/register, GET /auth/me) ----- */
     session: () => readSession()?.user ?? null,
@@ -160,7 +169,7 @@ const Store = (() => {
     async search(q, { departmentCode, municipalityCode, categoryId, page = 1 } = {}) {
       const r = await api('/search', { query: { q, departmentCode, municipalityCode, categoryId, page, limit: 30 } });
       return {
-        total: r.total, categoryCounts: r.categoryCounts, place: r.interpreted.place,
+        total: r.total, categoryCounts: r.categoryCounts, place: r.interpreted.place, partial: !!r.interpreted.partial,
         results: r.items.map(b => {
           const products = b.products.map(toProduct);
           return { business: toBusiness(b), category: this.category(b.category.id), products, matched: products.filter(p => p.matched), productCount: b.productCount };
@@ -179,6 +188,11 @@ const Store = (() => {
     myProducts: async () => (await api('/my-business/products')).map(toProduct),
     saveProduct: async ({ id, ...data }) => toProduct(await api(id ? `/my-business/products/${id}` : '/my-business/products', { method: id ? 'PATCH' : 'POST', body: data })),
     deleteProduct: id => api(`/my-business/products/${id}`, { method: 'DELETE' }),
+    /* Tipos de producto del negocio: cada llamada devuelve la lista completa [{ name, productCount }] */
+    myProductTypes: () => api('/my-business/product-categories'),
+    createProductType: name => api('/my-business/product-categories', { method: 'POST', body: { name } }),
+    renameProductType: (from, to) => api('/my-business/product-categories', { method: 'PATCH', body: { from, to } }),
+    deleteProductType: name => api('/my-business/product-categories', { method: 'DELETE', query: { name } }),
 
     /* ----- Perfil de usuario (/users/me) ----- */
     async updateProfile(patch) {
@@ -192,15 +206,24 @@ const Store = (() => {
     /* ----- Administración (/admin) ----- */
     async stats() {
       const s = await api('/admin/stats');
+      categoryList = s.byCategory.map(withCategoryUi); // la API trae todas, incluidas las recién creadas
       return {
         total: s.total, verificados: s.verified, pendientes: s.pending, bloqueados: s.rejected,
         nuevosSemana: s.newThisWeek, pendienteMasAntiguo: s.oldestPendingAt, municipios: s.topMunicipalities,
-        porCategoria: CATEGORIES.map(c => {
-          const row = s.byCategory.find(x => x.id === c.id);
-          return { ...c, total: row?.total ?? 0, pendientes: row?.pending ?? 0 };
-        })
+        porCategoria: s.byCategory.map(c => ({ ...withCategoryUi(c), total: c.total, pendientes: c.pending }))
       };
     },
+    /**
+     * Crea un tipo de negocio (POST /categories): lo pueden hacer el administrador y los dueños.
+     * La agrega a la lista local para que aparezca sin recargar. Devuelve { id, name } con su ícono.
+     */
+    async createCategory(name, keywords) {
+      const created = withCategoryUi(await api('/categories', { method: 'POST', body: { name, ...(keywords ? { keywords } : {}) } }));
+      categoryList = [...categoryList, created];
+      return created;
+    },
+    /** Corrige el NIT ({ nit }) o la cédula ({ documentNumber }) del dueño. */
+    updateLegalId: async (id, body) => toBusiness(await api(`/admin/businesses/${id}/legal-id`, { method: 'PATCH', body })),
     /** Hasta 100 negocios (la API pagina); el filtro fino se hace en la vista. */
     async adminBusinesses({ category, status } = {}) {
       const toApi = { pendiente: 'PENDING', verificado: 'VERIFIED', rechazado: 'REJECTED' };

@@ -3,10 +3,11 @@
    Rutas (hash):
      #/resumen              estado del negocio y de su catálogo
      #/productos            todos los productos
-     #/productos/<categoría> productos de una categoría propia
+     #/productos/<tipo>     productos de un tipo de producto propio
      #/perfil               editar el perfil (NIT y cédula bloqueados)
-   Las "categorías de productos" no se crean aparte: salen del campo
-   "Categoría" de cada producto, así el menú lateral se arma solo.
+   Los "tipos de producto" ("Bebidas", "Portátiles"…) los crea el dueño con el
+   botón "+" del menú (pueden estar vacíos) y también salen del campo "Tipo de
+   producto" de cada producto. La API devuelve la lista unida con su cantidad.
    ============================================================ */
 'use strict';
 
@@ -23,14 +24,17 @@ function startOwner() {
   const MAX_PHOTOS = 8;
 
   // Copia local de los datos del servidor; se recarga en cada navegación y después de cada cambio.
-  let business = null, productList = [];
-  const reload = async () => { [business, productList] = await Promise.all([Store.myBusiness(), Store.myProducts()]); };
+  let business = null, productList = [], productTypeList = [];
+  const reload = async () => {
+    [business, productList, productTypeList] = await Promise.all([Store.myBusiness(), Store.myProducts(), Store.myProductTypes(), Store.loadCategories()]);
+  };
+  // Cuenta jurídica creada antes de pedir el representante: hay que pedirle que lo escriba.
+  const PENDING_REPRESENTATIVE = 'Representante por registrar';
   const biz = () => business;
   const products = () => productList;
   const typeOf = p => p.category || 'General';
-  /** [[categoría, cantidad], …] ordenado alfabéticamente */
-  const types = () => [...products().reduce((m, p) => m.set(typeOf(p), (m.get(typeOf(p)) || 0) + 1), new Map())]
-    .sort((a, b) => a[0].localeCompare(b[0], 'es'));
+  /** [[tipo de producto, cantidad], …] ordenado alfabéticamente (la API ya lo ordena); incluye los vacíos */
+  const types = () => productTypeList.map(t => [t.name, t.productCount]);
   const typeHref = t => '#/productos/' + encodeURIComponent(t);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -84,9 +88,9 @@ function startOwner() {
         { href: '#/productos', icon: 'package', label: 'Mis productos', count: products().length },
         { href: '#/perfil', icon: 'store', label: 'Perfil del negocio' }
       ] },
-      { title: 'Categorías de productos', action: { icon: 'plus', label: 'Añadir producto', onClick: () => openProduct() },
+      { title: 'Tipos de producto', action: { icon: 'plus', label: 'Agregar tipo de producto', onClick: openTypeForm },
         items: t.length ? t.map(([name, n]) => ({ href: typeHref(name), icon: 'folder', label: name, count: n }))
-          : [{ note: 'Tus categorías aparecerán aquí cuando añadas productos.' }] },
+          : [{ note: 'Toca + para crear tus tipos de producto (por ejemplo, “Bebidas” o “Postres”).' }] },
       { title: 'Cuenta', items: [
         { href: 'index.html?negocio=' + b.id, icon: 'external', label: 'Ver mi ficha pública', external: true }
       ] }
@@ -120,6 +124,7 @@ function startOwner() {
     const photos = prods.reduce((n, p) => n + (p.photos?.length || 0), 0);
     const tmax = t.reduce((m, x) => Math.max(m, x[1]), 1);
     const checks = [
+      ...(b.ownerKind === 'juridica' ? [[b.owner !== PENDING_REPRESENTATIVE, 'Escribe el nombre del representante', '#/perfil']] : []),
       [!!b.logo, 'Sube el logo de tu negocio', '#/perfil'],
       [(b.description || '').length >= 60, 'Describe bien tu negocio', '#/perfil'],
       [!!b.hours, 'Indica tu horario de atención', '#/perfil'],
@@ -133,7 +138,7 @@ function startOwner() {
     view.innerHTML = `
       ${statusBanner(true)}
       <div class="page-head">
-        <div><h1>Hola, ${esc(b.ownerKind === 'juridica' ? b.name : b.owner.split(' ')[0])}</h1><p>${esc(b.name)} · ${esc(c.name)} en ${esc(b.city)}</p></div>
+        <div><h1>Hola, ${esc(b.owner === PENDING_REPRESENTATIVE ? b.name : b.owner.split(' ')[0])}</h1><p>${esc(b.name)} · ${esc(c.name)} en ${esc(b.city)}</p></div>
         <div class="actions">
           <a class="btn btn-soft" href="#/perfil">${icon('edit', 17)}Editar perfil</a>
         </div>
@@ -143,7 +148,7 @@ function startOwner() {
         <a class="kpi accent" href="#/productos">
           <div class="kpi-top">Productos publicados<span class="kpi-ico">${icon('package')}</span></div>
           <div class="kpi-value">${prods.length}</div>
-          <div class="kpi-foot">en ${plural(t.length, 'categoría', 'categorías')}</div>
+          <div class="kpi-foot">en ${plural(t.length, 'tipo de producto', 'tipos de producto')}</div>
         </a>
         <a class="kpi" href="#/productos">
           <div class="kpi-top">Fotos subidas<span class="kpi-ico">${icon('image')}</span></div>
@@ -151,7 +156,7 @@ function startOwner() {
           <div class="kpi-foot">${prods.length ? (photos / prods.length).toFixed(1).replace('.', ',') : 0} por producto</div>
         </a>
         <a class="kpi" href="${t.length ? typeHref(t[0][0]) : '#/productos'}">
-          <div class="kpi-top">Categorías<span class="kpi-ico">${icon('folder')}</span></div>
+          <div class="kpi-top">Tipos de producto<span class="kpi-ico">${icon('folder')}</span></div>
           <div class="kpi-value">${t.length}</div>
           <div class="kpi-foot">Organizan tu catálogo</div>
         </a>
@@ -202,7 +207,7 @@ function startOwner() {
           </section>
           ${t.length ? `
           <section class="panel">
-            <div class="panel-head"><div><h2>Productos por categoría</h2></div></div>
+            <div class="panel-head"><div><h2>Productos por tipo</h2></div></div>
             <div class="panel-body">
               <div class="hbars">${t.map(([name, n]) => `<a class="hbar" href="${typeHref(name)}"><span>${esc(name)}</span><span class="track"><i style="width:${n / tmax * 100}%"></i></span><b>${n}</b></a>`).join('')}</div>
             </div>
@@ -223,11 +228,13 @@ function startOwner() {
       ${statusBanner(false)}
       <div class="page-head">
         <div>
-          ${type ? `<div class="crumb"><a href="#/productos">Mis productos</a>${icon('chevronRight', 14)}Categoría</div>` : ''}
+          ${type ? `<div class="crumb"><a href="#/productos">Mis productos</a>${icon('chevronRight', 14)}Tipo de producto</div>` : ''}
           <h1>${type ? esc(type) : 'Mis productos'}</h1>
           <p id="prodCount"></p>
         </div>
-        ${type ? `<div class="actions"><button class="btn btn-soft" id="renameType">${icon('edit', 17)}Renombrar categoría</button></div>` : ''}
+        ${type ? `<div class="actions">
+          ${t.find(([name]) => name === type)?.[1] === 0 ? `<button class="btn btn-danger-ghost" id="deleteType">${icon('trash', 17)}Eliminar tipo</button>` : ''}
+          <button class="btn btn-soft" id="renameType">${icon('edit', 17)}Renombrar</button></div>` : ''}
       </div>
       ${t.length > 1 ? `
       <div class="prod-toolbar">
@@ -242,7 +249,7 @@ function startOwner() {
       const q = Store.norm(ui.q);
       const list = all.filter(p => (!type || typeOf(p) === type) &&
         (!q || Store.norm([p.name, p.description, p.category].join(' ')).includes(q)));
-      $('#prodCount').textContent = `${plural(list.length, 'producto', 'productos')}${ui.q ? ` para “${ui.q}”` : type ? ' en esta categoría' : ' en tu catálogo'}`;
+      $('#prodCount').textContent = `${plural(list.length, 'producto', 'productos')}${ui.q ? ` para “${ui.q}”` : type ? ' de este tipo' : ' en tu catálogo'}`;
       const grid = $('#pgrid');
       if (!list.length && q) {
         grid.innerHTML = `<div class="empty span-all"><div class="empty-ico">${icon('search', 24)}</div><h3>Sin resultados</h3><p>No tienes productos que coincidan con “${esc(ui.q)}”.</p></div>`;
@@ -260,6 +267,7 @@ function startOwner() {
     paintGrid();
     wireProductButtons(view.querySelector('.page-head'));
     $('#renameType')?.addEventListener('click', () => renameType(type));
+    $('#deleteType')?.addEventListener('click', () => deleteType(type));
   }
 
   function productCard(p) {
@@ -318,11 +326,55 @@ function startOwner() {
     route();
   }
 
-  function renameType(type) {
-    const list = products().filter(p => typeOf(p) === type);
+  /* ---------- Tipos de producto: agregar, renombrar y eliminar ---------- */
+  function openTypeForm() {
     const d = Modal.open({
-      size: 'sm', title: 'Renombrar categoría',
-      subtitle: `Se actualizará en ${plural(list.length, 'producto', 'productos')}.`,
+      size: 'sm', title: 'Agregar tipo de producto',
+      subtitle: 'Organiza tu catálogo: por ejemplo “Bebidas”, “Postres” o “Servicio técnico”. Luego añade productos en él.',
+      body: `<form id="typeForm" class="stack" novalidate>
+        <label class="field"><span>Nombre del tipo de producto</span><input class="input" name="name" maxlength="40" required placeholder="Ej. Bebidas"></label>
+        <p class="form-error" role="alert"></p></form>`,
+      footer: `<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" form="typeForm">Agregar</button>`
+    });
+    const form = $('#typeForm', d);
+    const err = $('.form-error', form);
+    form.elements.name.focus();
+    form.onsubmit = async e => {
+      e.preventDefault();
+      err.textContent = '';
+      const name = capitalize(form.elements.name.value.replace(/\s+/g, ' ').trim());
+      if (!name) { err.textContent = 'Escribe un nombre.'; return form.elements.name.focus(); }
+      const same = types().find(([n]) => Store.norm(n) === Store.norm(name));
+      if (same) { err.textContent = `Ya tienes el tipo “${same[0]}”.`; return form.elements.name.focus(); }
+      const submit = $('[form=typeForm]', d);
+      submit.disabled = true;
+      try { await Store.createProductType(name); }
+      catch (e2) { err.textContent = e2.message; return; }
+      finally { submit.disabled = false; }
+      Modal.close();
+      toast(`Tipo de producto “${name}” creado`);
+      go(typeHref(name));
+    };
+  }
+
+  async function deleteType(type) {
+    const ok = await confirmBox({
+      tone: 'danger', iconName: 'trash',
+      title: '¿Eliminar este tipo de producto?',
+      message: `<strong>${esc(type)}</strong> no tiene productos. Dejará de aparecer en tu menú.`,
+      primary: 'Eliminar'
+    });
+    if (!ok) return;
+    try { await Store.deleteProductType(type); } catch (e) { toast(e.message, 'bad'); return; }
+    toast(`Se eliminó “${type}”`);
+    go('#/productos');
+  }
+
+  function renameType(type) {
+    const count = types().find(([n]) => n === type)?.[1] ?? 0;
+    const d = Modal.open({
+      size: 'sm', title: 'Renombrar tipo de producto',
+      subtitle: count ? `Se actualizará en ${plural(count, 'producto', 'productos')}.` : 'Aún no tiene productos.',
       body: `<form id="renameForm" class="stack" novalidate>
         <label class="field"><span>Nuevo nombre</span><input class="input" name="name" maxlength="40" required value="${esc(type)}"></label>
         <p class="form-error" role="alert"></p></form>`,
@@ -334,12 +386,12 @@ function startOwner() {
       e.preventDefault();
       const name = form.elements.name.value.trim();
       if (!name) { $('.form-error', form).textContent = 'Escribe un nombre.'; return; }
-      const final = types().map(([n]) => n).find(n => Store.norm(n) === Store.norm(name)) || capitalize(name);
-      try {
-        for (const p of list) await Store.saveProduct({ id: p.id, category: final });
-      } catch (e2) { $('.form-error', form).textContent = e2.message; return; }
+      // Si coincide con otro tipo existente, se unen en uno solo
+      const final = types().map(([n]) => n).find(n => n !== type && Store.norm(n) === Store.norm(name)) || capitalize(name);
+      try { await Store.renameProductType(type, final); }
+      catch (e2) { $('.form-error', form).textContent = e2.message; return; }
       Modal.close();
-      toast(`Categoría renombrada a “${final}”`);
+      toast(`Tipo de producto renombrado a “${final}”`);
       go(typeHref(final));
     };
   }
@@ -376,11 +428,11 @@ function startOwner() {
             <label class="field"><span>Precio</span>
               <div class="input-wrap"><span class="prefix">$</span>
                 <input class="input" name="price" inputmode="numeric" required maxlength="13" placeholder="0" value="${p ? Number(p.price).toLocaleString('es-CO') : ''}"></div></label>
-            <label class="field"><span>Categoría del producto</span>
-              <input class="input" name="category" required maxlength="40" list="typeList" placeholder="Ej. ${esc(c.productTypes[0])}" value="${esc(p ? typeOf(p) : presetType)}">
+            <label class="field"><span>Tipo de producto</span>
+              <input class="input" name="category" required maxlength="40" list="typeList" placeholder="Ej. ${esc(c.productTypes[0] || 'General')}" value="${esc(p ? typeOf(p) : presetType)}">
               <datalist id="typeList">${suggestions.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
           </div>
-          <div class="suggest-types" aria-label="Categorías sugeridas">${suggestions.map(s => `<button type="button" data-type="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+          <div class="suggest-types" aria-label="Tipos de producto sugeridos">${suggestions.map(s => `<button type="button" data-type="${esc(s)}">${esc(s)}</button>`).join('')}</div>
           <label class="field"><span>Descripción</span>
             <textarea class="textarea" name="description" maxlength="500" placeholder="Características, tamaño, materiales, qué incluye…">${esc(p?.description || '')}</textarea>
             <small class="counter"></small></label>
@@ -454,7 +506,7 @@ function startOwner() {
     thumbs.addEventListener('dragend', () => { dragFrom = null; paintPhotos(); });
     paintPhotos();
 
-    /* Categoría sugerida, precio y contador */
+    /* Tipo de producto sugerido, precio y contador */
     const markType = () => $$('[data-type]', d).forEach(x => x.classList.toggle('on', Store.norm(x.dataset.type) === Store.norm(f.category.value)));
     $$('[data-type]', d).forEach(x => x.onclick = () => { f.category.value = x.dataset.type; markType(); });
     f.category.addEventListener('input', markType);
@@ -479,7 +531,7 @@ function startOwner() {
       const description = f.description.value.trim();
       if (!name) { err.textContent = 'Escribe el nombre del producto.'; return f.name.focus(); }
       if (!price) { err.textContent = 'Escribe el precio del producto.'; return f.price.focus(); }
-      if (!category) { err.textContent = 'Elige o escribe una categoría para organizar tu catálogo.'; return f.category.focus(); }
+      if (!category) { err.textContent = 'Elige o escribe un tipo de producto para organizar tu catálogo.'; return f.category.focus(); }
       category = existing.find(n => Store.norm(n) === Store.norm(category)) || capitalize(category);
 
       const submit = $('[form=productForm][type=submit]', d);
@@ -510,7 +562,10 @@ function startOwner() {
     const b = biz();
     const c = Store.category(b.category);
     const opt = (value, label, current) => `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(label)}</option>`;
-    const juridica = b.ownerKind === 'juridica'; // persona jurídica: razón social + NIT; natural: nombre completo + cédula
+    // Persona jurídica: razón social (nombre del negocio en el buscador) + representante + NIT.
+    // Persona natural: nombre del negocio + nombre completo + cédula.
+    const juridica = b.ownerKind === 'juridica';
+    const ownerValue = b.owner === PENDING_REPRESENTATIVE ? '' : b.owner;
 
     view.innerHTML = `
       ${statusBanner(false)}
@@ -528,6 +583,7 @@ function startOwner() {
           <ul class="profile-meta">
             <li>${icon('user', 16)}<span>${esc(b.owner)}</span></li>
             <li>${icon('mail', 16)}<span>${esc(b.email)}</span></li>
+            <li>${icon('globe', 16)}<span>${webLink(b.website) || 'Sin página web'}</span></li>
             <li>${icon('phone', 16)}<span>${esc(b.phone)}</span></li>
             <li>${icon('pin', 16)}<span>${esc(b.address)}</span></li>
             <li>${icon('clock', 16)}<span>${esc(b.hours || 'Sin horario')}</span></li>
@@ -551,8 +607,10 @@ function startOwner() {
             <h3>Información del negocio</h3><p>Explica qué vendes y qué servicios ofreces: así te encuentran más fácil.</p>
             <div class="stack">
               <div class="grid-2">
-                <label class="field"><span>${juridica ? 'Nombre comercial' : 'Nombre del negocio'}</span><input class="input" name="name" required maxlength="75" value="${esc(b.name)}"></label>
-                <label class="field"><span>Tipo de negocio</span><select class="select" name="category" required>${Store.categories.map(x => opt(x.id, x.name, b.category)).join('')}</select></label>
+                <label class="field"><span>${juridica ? 'Razón social' : 'Nombre del negocio'}</span><input class="input" name="name" required maxlength="${juridica ? 120 : 75}" value="${esc(b.name)}">${juridica ? '<small>Es el nombre con el que tu empresa aparece en el buscador.</small>' : ''}</label>
+                <div class="field"><span>Tipo de negocio</span>
+                  <select class="select" name="category" required aria-label="Tipo de negocio">${Store.categories.map(x => opt(x.id, x.name, b.category)).join('')}</select>
+                  <small>¿No está el tuyo? <button type="button" class="link-btn" id="addCategory">${icon('plus', 14)}Agregar otra categoría</button></small></div>
               </div>
               <label class="field"><span>Descripción</span><textarea class="textarea" name="description" required maxlength="400">${esc(b.description)}</textarea><small class="counter"></small></label>
               <label class="field"><span>Horario de atención</span><input class="input" name="hours" maxlength="80" placeholder="Lun a sáb · 8:00 a. m. – 7:00 p. m." value="${esc(b.hours || '')}"></label>
@@ -562,9 +620,14 @@ function startOwner() {
           <div class="form-section">
             <h3>${juridica ? 'Empresa y contacto' : 'Propietario y contacto'}</h3><p>Tus clientes podrán llamarte o escribirte. Con este correo también inicias sesión.</p>
             <div class="stack">
-              <label class="field"><span>${juridica ? 'Razón social' : 'Nombre completo'}</span><input class="input" name="owner" required maxlength="${juridica ? 120 : 80}" value="${esc(b.owner)}"></label>
+              <label class="field"><span>${juridica ? 'Nombre del representante' : 'Nombre completo'}</span><input class="input" name="owner" required maxlength="80" autocomplete="name"${juridica ? ' placeholder="Ej. Carlos Andrés Pérez"' : ''} value="${esc(ownerValue)}"></label>
               <div class="grid-2">
                 <label class="field"><span>Correo electrónico</span><input class="input" type="email" name="email" required maxlength="120" value="${esc(b.email)}"></label>
+                <label class="field"><span>Página web <small>· opcional</small></span>
+                  <input class="input" type="text" name="website" inputmode="url" autocomplete="url" maxlength="200" placeholder="www.minegocio.com" value="${esc(b.website)}"></label>
+              </div>
+              <small class="field-note">Si tu negocio tiene página web, tus clientes la verán junto a tu correo. Déjala vacía si no tienes.</small>
+              <div class="grid-2">
                 <label class="field"><span>Celular</span><input class="input" type="tel" name="phone" inputmode="numeric" required maxlength="10" value="${esc(b.phone)}"></label>
               </div>
             </div>
@@ -622,6 +685,15 @@ function startOwner() {
     }).catch(() => toast('No pudimos cargar los departamentos', 'bad'));
     f.departmentCode.onchange = () => loadMunicipalities('');
 
+    /* Tipo de negocio que no está en la lista: el dueño lo crea y queda elegido (se guarda con "Guardar cambios") */
+    $('#addCategory').onclick = async () => {
+      const created = await categoryDialog();
+      if (!created) return;
+      f.category.append(new Option(created.name, created.id, true, true));
+      toast(`Categoría “${created.name}” creada. Toca “Guardar cambios” para usarla en tu negocio.`);
+      f.category.focus();
+    };
+
     /* Logo: se guarda al instante */
     const saveLogo = async (logoUrl, okMessage) => {
       try { await Store.updateMyBusiness({ logoUrl }); toast(okMessage); route(); }
@@ -644,12 +716,14 @@ function startOwner() {
       e.preventDefault();
       err.textContent = '';
       const data = {};
-      for (const k of ['name', 'category', 'description', 'hours', 'owner', 'email', 'phone', 'departmentCode', 'municipalityCode', 'address']) data[k] = f[k].value.trim();
+      for (const k of ['name', 'category', 'description', 'hours', 'owner', 'email', 'phone', 'website', 'departmentCode', 'municipalityCode', 'address']) data[k] = f[k].value.trim();
       for (const k of ['name', 'description', 'owner', 'email', 'phone', 'municipalityCode', 'address']) {
         if (!data[k]) { err.textContent = `Completa: ${f[k].closest('.field').querySelector('span').textContent}.`; return f[k].focus(); }
       }
       if (!f.email.checkValidity()) { err.textContent = 'Escribe un correo válido.'; return f.email.focus(); }
       if (!/^3\d{9}$/.test(data.phone)) { err.textContent = 'Escribe un celular colombiano de 10 dígitos.'; return f.phone.focus(); }
+      // Página web opcional: la API completa "https://" y rechaza lo que no sea una dirección web.
+      if (data.website && !/^(https?:\/\/)?[^\s/]+\.[^\s]{2,}$/i.test(data.website)) { err.textContent = 'Escribe una página web válida (ej. www.minegocio.com) o déjala vacía.'; return f.website.focus(); }
 
       const submit = $('.form-bar .btn-primary', form);
       submit.disabled = true;
@@ -657,7 +731,7 @@ function startOwner() {
         // Propietario y correo de acceso pertenecen a la cuenta; el resto, al negocio.
         if (data.owner !== b.owner || data.email !== b.email) await Store.updateProfile({ name: data.owner, email: data.email });
         await Store.updateMyBusiness({
-          name: data.name, categoryId: data.category, description: data.description, hours: data.hours,
+          name: data.name, categoryId: data.category, description: data.description, hours: data.hours, website: data.website,
           phone: data.phone, departmentCode: data.departmentCode, municipalityCode: data.municipalityCode, address: data.address
         });
       } catch (e2) {

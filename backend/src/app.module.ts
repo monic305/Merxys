@@ -6,7 +6,7 @@ import { AdminModule } from './admin/admin.module.js';
 import { AppController } from './app.controller.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BusinessesModule } from './businesses/businesses.module.js';
-import { CategoriesController } from './categories/categories.controller.js';
+import { CategoriesModule } from './categories/categories.module.js';
 import { validateEnv } from './config/env.js';
 import { LocationsModule } from './locations/locations.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -24,12 +24,13 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     UsersModule,
     LocationsModule,
+    CategoriesModule,
     BusinessesModule,
     ProductsModule,
     SearchModule,
     AdminModule,
   ],
-  controllers: [AppController, CategoriesController],
+  controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

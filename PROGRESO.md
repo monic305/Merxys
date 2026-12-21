@@ -3,6 +3,29 @@
 **Corte:** domingo 13 de diciembre de 2026 (madrugada), antes de la reunión con el propietario del lunes 14.
 **Rama activa:** `feature/frontend-integration`. Los cambios del bloque 7 y los ajustes del 13 y 14 de diciembre están **guardados en disco y sin commit**: no se ha hecho commit ni push.
 
+> **Actualización del 18 de diciembre, a pedido de la propietaria del proyecto:**
+> - **Persona jurídica con representante:** ya no se pide "nombre comercial". Se registra con razón social (es el nombre que aparece en el buscador, `negocios.nombre_negocio`, ahora de hasta 120 caracteres), NIT y nombre del representante (`usuarios.propietario`, privado). Las cuentas jurídicas que ya existían pasaron su razón social al negocio y quedaron con "Representante por registrar": el panel les pide escribirlo. Las 24 empresas demo recibieron su representante con el seed.
+> - **Tipos de producto propios:** el "+" del menú del dueño ya no abre "Añadir producto": crea un tipo de producto ("Bebidas", "Postres"…), aunque aún no tenga productos. Tabla nueva `tipos_producto`; API `/api/my-business/product-categories` (listar, crear, renombrar con sus productos y eliminar solo si está vacío). En el panel se dice "tipo de producto" en vez de "categoría de productos".
+> - **Categoría "Otro":** para negocios que no encajan en ninguna. Siempre aparece de última, también después de las categorías que se creen.
+> - Migración `20261218090000_representante_tipos_producto` (antes se sacó copia de seguridad). 
+> - **Buscador arreglado:**
+>   - Causa principal: Live Server abrió el frontend en el puerto 5500 y la API solo aceptaba el 5501 (CORS), así que el navegador bloqueaba todas las respuestas. En desarrollo la API ahora acepta cualquier puerto de localhost/127.0.0.1; en producción sigue usando solo `CORS_ORIGINS`.
+>   - Varias palabras: si ningún negocio las tiene todas ("comida rápida"), se muestran los que coinciden con alguna, con un aviso (`interpreted.partial`).
+>   - Una búsqueda nueva desde la barra de arriba ya no queda limitada a la categoría que se había tocado antes.
+>   - Al limpiar el buscador (o tocarlo vacío) aparece un menú con las búsquedas recientes y las recomendadas.
+> - Pruebas: 48 e2e y 9 unitarias.
+
+> **Actualización del 15 de diciembre, a pedido de la propietaria del proyecto:**
+> - **El administrador corrige el NIT o la cédula** del dueño desde la ficha del negocio (botón de lápiz): `PATCH /api/admin/businesses/:id/legal-id` con `{ nit }` (persona jurídica) o `{ documentNumber }` (persona natural). Valida el formato, que el dato corresponda al tipo de persona y que el NIT no sea de otro negocio (409). El dueño sigue sin poder cambiarlos.
+> - **El administrador agrega categorías** (tipos de negocio): botón "Agregar categoría" en el Resumen y en el menú lateral; `POST /api/admin/categories` con `{ name, keywords? }`. El id se arma del nombre ("Mascotas y accesorios" → `mascotas-y-accesorios`) y las palabras clave del buscador se calculan solas. Responde 409 si el nombre ya existe.
+> - **De dónde salen las categorías:** de la tabla `categorias` (API `GET /api/categories`). Las 13 iniciales se cargan con el seed desde `backend/prisma/data/categories.ts`. El frontend ya no usa su lista fija: la lee de la API; la lista de `store.js` solo aporta íconos y sugerencias de las 13 iniciales (las nuevas usan un ícono genérico).
+> - **Página web opcional del negocio:** columna `negocios.pagina_web` (migración `20261215120000_pagina_web`, solo agrega la columna). El dueño la escribe en "Perfil del negocio"; se muestra en su perfil, en la ficha pública, en los resultados del buscador y en la ficha del administrador. Solo acepta direcciones http(s) y completa `https://` si falta.
+> - **Cédula y NIT únicos y en la tabla `usuarios`:** la columna `usuarios.cedula` pasó a llamarse `usuarios.cedula_o_nit` y guarda la cédula (persona natural) o el NIT (persona jurídica); el rol indica cuál es. Se eliminó `negocios.nit` (los NIT se movieron, no se perdió ninguno). Un índice único sobre el número sin dígito de verificación (`split_part(cedula_o_nit, '-', 1)`) impide en la base de datos registrar dos veces la misma cédula o el mismo NIT, también si se intenta saltando la API. El registro y la corrección del administrador responden 409 con un mensaje claro. La API sigue devolviendo `nit` y `owner.documentNumber` como antes, así que el frontend no cambió. Migración `20261215140000_cedula_o_nit_unico`: si encuentra documentos repetidos, se detiene sin cambiar nada y los lista.
+> - **Los dueños también crean categorías:** en "Perfil del negocio", junto a "Tipo de negocio", el enlace "Agregar otra categoría" la crea y la deja elegida. La ruta pasó a ser `POST /api/categories` (administrador y dueños; sin sesión 401; máximo 10 por minuto). Se quitó `POST /api/admin/categories`.
+> - **Página web junto al correo:** en los resultados del buscador (Llamar · Correo · Página web), en la ficha pública (botones Correo y Página web juntos), en el perfil del dueño y en la ficha del administrador.
+> - **Buscador en celular:** el texto ocupa casi todo el ancho; el filtro de lugar es solo un ícono (se pone rojo con un punto cuando hay un lugar elegido); categorías en 3 columnas con íconos más pequeños; pie centrado y sin salirse de la pantalla. Se corrigió que el buscador pequeño de arriba apareciera también en la portada (en el celular empujaba fuera "Iniciar sesión").
+> - Pruebas e2e: 44.
+
 > **Actualización del 14 de diciembre, a pedido de la propietaria del proyecto:**
 > - **Registro por tipo de persona:**
 >   - **Persona natural:** nombre completo, cédula y nombre del negocio.

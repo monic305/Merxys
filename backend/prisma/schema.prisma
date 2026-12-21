@@ -25,7 +25,7 @@ enum DepartmentKind {
 
 enum MunicipalityKind {
   MUNICIPIO
-  ISLA                   // San Andrés (88001)
+  ISLA // San Andrés (88001)
   AREA_NO_MUNICIPALIZADA // Amazonas, Guainía y Vaupés
 
   @@map("tipo_municipio")
@@ -68,8 +68,9 @@ model Category {
 
 /// ADMIN = administrador de Merxys. PERSONA_NATURAL y PERSONA_JURIDICA son dueños de un
 /// negocio con los mismos permisos; cambia lo que registran:
-///   persona natural  -> nombre completo (propietario) y cédula; sin NIT.
-///   persona jurídica -> razón social (propietario) y NIT; sin cédula.
+///   persona natural  -> nombre completo (usuarios.propietario), cédula (cedula_o_nit) y nombre del negocio.
+///   persona jurídica -> nombre del representante (usuarios.propietario), NIT (cedula_o_nit) y
+///                       razón social (negocios.nombre_negocio, el nombre que se ve en el buscador).
 enum Role {
   ADMIN            @map("ADMINISTRADOR")
   PERSONA_NATURAL
@@ -89,8 +90,12 @@ model User {
   id             String     @id @default(uuid()) @db.Uuid
   email          String     @unique @map("correo_electronico") @db.VarChar(120) // siempre en minúsculas
   passwordHash   String     @map("contrasena") // NUNCA la contraseña real: se guarda cifrada (hash scrypt)
-  name           String     @map("propietario") @db.VarChar(120) // nombre completo (natural) o razón social (jurídica)
-  documentNumber String?    @map("cedula") @db.VarChar(12) // solo persona natural; privada, no editable
+  name           String     @map("propietario") @db.VarChar(120) // nombre completo (natural) o nombre del representante (jurídica)
+  // Cédula (persona natural) o NIT con dígito de verificación (persona jurídica); null en el administrador.
+  // Privado; solo el administrador lo corrige. NO se repite: la migración cedula_o_nit_unico crea un
+  // índice único sobre el número sin dígito de verificación (split_part(cedula_o_nit, '-', 1)),
+  // que Prisma no puede declarar aquí.
+  documentNumber String?    @map("cedula_o_nit") @db.VarChar(15)
   avatarUrl      String?    @map("foto_perfil") @db.Text
   role           Role       @map("rol")
   status         UserStatus @default(ACTIVE) @map("estado")
@@ -104,38 +109,55 @@ model User {
 // ---------- Negocios ----------
 
 enum BusinessStatus {
-  PENDING  @map("PENDIENTE")  // registrado, esperando verificación del administrador
+  PENDING  @map("PENDIENTE") // registrado, esperando verificación del administrador
   VERIFIED @map("VERIFICADO") // visible en el buscador
-  REJECTED @map("RECHAZADO")  // el administrador confirmó que no existe: la cuenta del dueño queda bloqueada
+  REJECTED @map("RECHAZADO") // el administrador confirmó que no existe: la cuenta del dueño queda bloqueada
 
   @@map("estado_negocio")
 }
 
 model Business {
-  id               String         @id @default(uuid()) @db.Uuid
-  ownerId          String         @unique @map("propietario_id") @db.Uuid // un dueño = un negocio
-  owner            User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  name             String         @map("nombre_negocio") @db.VarChar(75) // nombre del negocio o nombre comercial
-  nit              String?        @unique @db.VarChar(15) // solo persona jurídica (obligatorio); no editable
-  categoryId       String         @map("categoria_id") @db.VarChar(40)
-  category         Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  description      String         @map("descripcion") @db.VarChar(400)
-  phone            String         @map("telefono") @db.VarChar(10)
-  address          String         @map("direccion") @db.VarChar(100)
-  hours            String?        @map("horario") @db.VarChar(80)
-  logoUrl          String?        @map("logo") @db.Text
-  coverUrl         String?        @map("foto_portada") @db.Text
-  municipalityCode String         @map("municipio_codigo") @db.Char(5)
-  municipality     Municipality   @relation(fields: [municipalityCode], references: [code], onDelete: Restrict)
-  status           BusinessStatus @default(PENDING) @map("estado")
-  verifiedAt       DateTime?      @map("verificado_en")
-  createdAt        DateTime       @default(now()) @map("creado_en")
-  updatedAt        DateTime       @updatedAt @map("actualizado_en")
-  products         Product[]
+  id                String            @id @default(uuid()) @db.Uuid
+  ownerId           String            @unique @map("propietario_id") @db.Uuid // un dueño = un negocio
+  owner             User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name              String            @map("nombre_negocio") @db.VarChar(120) // nombre del negocio (natural) o razón social (jurídica); es el que se ve en el buscador
+  categoryId        String            @map("categoria_id") @db.VarChar(40)
+  category          Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  description       String            @map("descripcion") @db.VarChar(400)
+  phone             String            @map("telefono") @db.VarChar(10)
+  address           String            @map("direccion") @db.VarChar(100)
+  hours             String?           @map("horario") @db.VarChar(80)
+  website           String?           @map("pagina_web") @db.VarChar(200) // opcional; siempre http(s)://
+  logoUrl           String?           @map("logo") @db.Text
+  coverUrl          String?           @map("foto_portada") @db.Text
+  municipalityCode  String            @map("municipio_codigo") @db.Char(5)
+  municipality      Municipality      @relation(fields: [municipalityCode], references: [code], onDelete: Restrict)
+  status            BusinessStatus    @default(PENDING) @map("estado")
+  verifiedAt        DateTime?         @map("verificado_en")
+  createdAt         DateTime          @default(now()) @map("creado_en")
+  updatedAt         DateTime          @updatedAt @map("actualizado_en")
+  products          Product[]
+  productCategories ProductCategory[]
 
   @@index([status, categoryId])
   @@index([municipalityCode])
   @@map("negocios")
+}
+
+// ---------- Tipos de producto ----------
+
+/// Tipos de producto que el dueño crea para organizar su catálogo ("Bebidas", "Portátiles"…),
+/// aunque todavía no tengan productos. Cada producto guarda su tipo como texto (productos.categoria);
+/// el panel muestra estos tipos más los que ya usan sus productos.
+model ProductCategory {
+  id         Int      @id @default(autoincrement())
+  businessId String   @map("negocio_id") @db.Uuid
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String   @map("nombre") @db.VarChar(40)
+  createdAt  DateTime @default(now()) @map("creado_en")
+
+  @@unique([businessId, name])
+  @@map("tipos_producto")
 }
 
 // ---------- Productos y servicios ----------

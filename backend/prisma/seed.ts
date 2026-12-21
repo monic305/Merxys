@@ -14,10 +14,11 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PasswordHasher } from '@nestjs/authentication';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import type { MunicipalityKind } from '../src/generated/prisma/enums.js';
-import { CATEGORIES } from './data/categories.js';
+import { pgConnection } from '../src/prisma/pg-connection.js';
+import { CATEGORIES, OTHER_CATEGORY_ID, OTHER_CATEGORY_ORDER } from './data/categories.js';
 import { DEMO_ADMIN, DEMO_BUSINESSES, DEMO_PERSONAS_NATURALES, DEMO_PASSWORD, DEMO_PRODUCTS } from './data/demo.js';
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+const prisma = new PrismaClient({ adapter: new PrismaPg(pgConnection(process.env.DATABASE_URL ?? '')) });
 const hasher = new PasswordHasher();
 
 type DivipolaRow = [string, string, string, string, MunicipalityKind];
@@ -65,7 +66,8 @@ async function seedLocations() {
 }
 
 async function seedCategories() {
-  for (const [sortOrder, c] of CATEGORIES.entries()) {
+  for (const [index, c] of CATEGORIES.entries()) {
+    const sortOrder = c.id === OTHER_CATEGORY_ID ? OTHER_CATEGORY_ORDER : index; // "Otro" siempre de última
     await prisma.category.upsert({
       where: { id: c.id },
       create: { id: c.id, name: c.name, keywords: c.keywords, sortOrder },
@@ -93,19 +95,21 @@ async function seedDemo() {
   let updated = 0;
 
   for (const [i, b] of DEMO_BUSINESSES.entries()) {
-    // Persona natural: nombre completo + cédula. Persona jurídica: razón social + NIT.
+    // Persona natural: nombre completo + cédula + nombre del negocio.
+    // Persona jurídica: nombre del representante + NIT + razón social (nombre del negocio en el buscador).
+    // La cédula y el NIT van en usuarios.cedula_o_nit y no se repiten (índice único).
     const natural = DEMO_PERSONAS_NATURALES.has(b.email);
     const role = natural ? 'PERSONA_NATURAL' : 'PERSONA_JURIDICA';
-    const name = natural ? b.owner : `${b.name} S.A.S.`;
-    const documentNumber = natural ? String(1052300000 + i * 48127) : null;
-    const nit = natural ? null : `${900100200 + i * 7311}-${i % 9}`;
+    const name = b.owner; // propietario (natural) o representante (jurídica)
+    const businessName = natural ? b.name : `${b.name} S.A.S.`; // razón social en la jurídica
+    const documentNumber = natural ? String(1052300000 + i * 48127) : `${900100200 + i * 7311}-${i % 9}`;
 
-    const existing = await prisma.user.findUnique({ where: { email: b.email }, select: { id: true, role: true, documentNumber: true } });
+    const existing = await prisma.user.findUnique({ where: { email: b.email }, select: { id: true, role: true, name: true, documentNumber: true } });
     if (existing) {
-      // Ya cargado: solo se corrige si cambió el tipo de persona (el seed se puede repetir sin duplicar).
-      const hasCedula = existing.documentNumber !== null;
-      if (existing.role !== role || hasCedula !== natural) {
-        await prisma.user.update({ where: { id: existing.id }, data: { role, name, documentNumber, business: { update: { nit } } } });
+      // Ya cargado: solo se corrige si cambió el tipo de persona o falta el representante
+      // (el seed se puede repetir sin duplicar).
+      if (existing.role !== role || existing.documentNumber === null || existing.name !== name) {
+        await prisma.user.update({ where: { id: existing.id }, data: { role, name, documentNumber, business: { update: { name: businessName } } } });
         updated++;
       }
       continue;
@@ -128,8 +132,7 @@ async function seedDemo() {
         createdAt: ago(b.daysAgo),
         business: {
           create: {
-            name: b.name,
-            nit,
+            name: businessName,
             categoryId: b.category,
             description: b.description,
             phone: '3' + String(101234567 + i * 1234567).slice(0, 9),

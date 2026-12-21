@@ -6,6 +6,10 @@
 // que cada negocio dice que ofrece, con ayuda de los sinónimos de src/search/synonyms.ts.
 // Así "uñas" muestra solo donde hacen uñas, no todas las barberías.
 // Se guardan en minúsculas y sin tildes (con ñ), una palabra por término, en singular.
+/** Categoría "Otro": su orden es muy alto para que quede de última, también después de las que se creen. */
+export const OTHER_CATEGORY_ID = 'otro';
+export const OTHER_CATEGORY_ORDER = 1000;
+
 export const CATEGORIES = [
   { id: 'belleza', name: 'Belleza', keywords: 'belleza estetica' },
   { id: 'comida', name: 'Comida', keywords: 'comida' },
@@ -20,4 +24,6 @@ export const CATEGORIES = [
   { id: 'agropecuario', name: 'Agropecuario', keywords: 'agropecuario agro agricola' },
   { id: 'inmobiliario', name: 'Inmobiliario', keywords: 'inmobiliario inmobiliaria inmueble' },
   { id: 'veterinarias', name: 'Veterinarias', keywords: 'veterinaria veterinario' },
+  // Para negocios que no encajan en ningún tipo. Siempre va de última (ver OTHER_CATEGORY_ORDER).
+  { id: OTHER_CATEGORY_ID, name: 'Otro', keywords: 'otro' },
 ] as const;

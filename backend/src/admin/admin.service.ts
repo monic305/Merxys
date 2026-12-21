@@ -1,9 +1,11 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { privateBusinessSelect, productsInclude, toPrivateBusiness, toProduct } from '../businesses/business.mapper.js';
+import { duplicateDocumentMessage, sameDocumentWhere } from '../common/documents.js';
+import { isUniqueViolation } from '../common/prisma-errors.js';
 import type { BusinessStatus, UserStatus } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { AdminBusinessesQuery } from './admin.schemas.js';
+import type { AdminBusinessesQuery, UpdateLegalIdDto } from './admin.schemas.js';
 
 /** Transiciones permitidas del proceso de verificación. */
 const TRANSITIONS = {
@@ -61,7 +63,7 @@ export class AdminService {
         ? {
             OR: [
               { name: { contains: query.q, mode: 'insensitive' } },
-              { nit: { contains: query.q } },
+              { owner: { documentNumber: { contains: query.q } } }, // cédula o NIT
               { owner: { name: { contains: query.q, mode: 'insensitive' } } },
               { owner: { email: { contains: query.q, mode: 'insensitive' } } },
             ],
@@ -86,6 +88,30 @@ export class AdminService {
     const b = await this.prisma.business.findUnique({ where: { id }, select: { ...privateBusinessSelect, ...productsInclude } });
     if (!b) throw new NotFoundException('Negocio no encontrado');
     return { ...toPrivateBusiness(b), products: b.products.map(toProduct) };
+  }
+
+  /**
+   * Corrige el documento del dueño: NIT si es persona jurídica, cédula si es persona natural.
+   * Los dos se guardan en usuarios.cedula_o_nit y no pueden repetirse en otra cuenta
+   * (el NIT se compara sin dígito de verificación, igual que en el registro).
+   */
+  async updateLegalId(id: string, dto: UpdateLegalIdDto) {
+    const current = await this.prisma.business.findUnique({ where: { id }, select: { ownerId: true, owner: { select: { role: true } } } });
+    if (!current) throw new NotFoundException('Negocio no encontrado');
+    const juridica = current.owner.role === 'PERSONA_JURIDICA';
+    if (juridica && dto.nit === undefined) throw new BadRequestException('Este negocio es de persona jurídica: se corrige el NIT, no la cédula');
+    if (!juridica && dto.documentNumber === undefined) throw new BadRequestException('Este negocio es de persona natural: se corrige la cédula, no el NIT');
+    const document = (juridica ? dto.nit : dto.documentNumber)!;
+
+    const taken = await this.prisma.user.findFirst({ where: sameDocumentWhere(document, current.ownerId), select: { id: true } });
+    if (taken) throw new ConflictException(duplicateDocumentMessage(juridica));
+    try {
+      await this.prisma.user.update({ where: { id: current.ownerId }, data: { documentNumber: document } });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException(duplicateDocumentMessage(juridica)); // carrera entre dos cambios
+      throw error;
+    }
+    return this.business(id);
   }
 
   /** Cambia el estado del negocio y de la cuenta del dueño juntos (transacción). */

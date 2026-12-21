@@ -31,7 +31,7 @@ const locationSelect = {
 
 /** Lo que cualquier visitante puede ver de un negocio verificado. */
 export const publicBusinessSelect = {
-  id: true, name: true, description: true, phone: true, address: true, hours: true,
+  id: true, name: true, description: true, phone: true, address: true, hours: true, website: true,
   logoUrl: true, coverUrl: true, status: true, verifiedAt: true,
   category: { select: { id: true, name: true } },
   owner: { select: { email: true } }, // correo de contacto publicado
@@ -52,6 +52,7 @@ export function toPublicBusiness(b: PublicBusinessRow) {
     email: b.owner.email,
     address: b.address,
     hours: b.hours,
+    website: b.website,
     logoUrl: b.logoUrl,
     coverUrl: b.coverUrl,
     status: b.status,
@@ -62,17 +63,23 @@ export function toPublicBusiness(b: PublicBusinessRow) {
 /** Vista privada: para el dueño del negocio y para el administrador. Incluye NIT, cédula y propietario. */
 export const privateBusinessSelect = {
   ...publicBusinessSelect,
-  nit: true, createdAt: true, updatedAt: true,
+  createdAt: true, updatedAt: true,
   owner: { select: { id: true, name: true, email: true, documentNumber: true, role: true, status: true } },
 } satisfies Prisma.BusinessSelect;
 
 type PrivateBusinessRow = Prisma.BusinessGetPayload<{ select: typeof privateBusinessSelect }>;
 
+/**
+ * La base guarda la cédula o el NIT en una sola columna (usuarios.cedula_o_nit). La respuesta
+ * los separa como siempre: `nit` para persona jurídica y `owner.documentNumber` (cédula) para
+ * persona natural; el otro va en null.
+ */
 export function toPrivateBusiness(b: PrivateBusinessRow) {
+  const juridica = b.owner.role === 'PERSONA_JURIDICA';
   return {
     ...toPublicBusiness(b),
-    nit: b.nit,
-    owner: { id: b.owner.id, name: b.owner.name, email: b.owner.email, documentNumber: b.owner.documentNumber, role: b.owner.role, status: b.owner.status },
+    nit: juridica ? b.owner.documentNumber : null,
+    owner: { id: b.owner.id, name: b.owner.name, email: b.owner.email, documentNumber: juridica ? null : b.owner.documentNumber, role: b.owner.role, status: b.owner.status },
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
   };

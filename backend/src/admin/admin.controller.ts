@@ -1,7 +1,12 @@
-import { Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { RequireRole } from '../auth/roles.guard.js';
 import { uuidSchema } from '../common/schemas.js';
-import { adminBusinessesQuerySchema, type AdminBusinessesQuery } from './admin.schemas.js';
+import {
+  adminBusinessesQuerySchema,
+  updateLegalIdSchema,
+  type AdminBusinessesQuery,
+  type UpdateLegalIdDto,
+} from './admin.schemas.js';
 import { AdminService } from './admin.service.js';
 
 /** Panel del administrador. Todo el controlador exige rol ADMIN (403 para empresarios, 401 sin token). */
@@ -23,6 +28,12 @@ export class AdminController {
   @Get('businesses/:id')
   business(@Param('id', { schema: uuidSchema }) id: string) {
     return this.admin.business(id);
+  }
+
+  /** Corrige el NIT (persona jurídica) o la cédula (persona natural) del dueño. */
+  @Patch('businesses/:id/legal-id')
+  updateLegalId(@Param('id', { schema: uuidSchema }) id: string, @Body({ schema: updateLegalIdSchema }) body: UpdateLegalIdDto) {
+    return this.admin.updateLegalId(id, body);
   }
 
   @Post('businesses/:id/approve')

@@ -61,7 +61,8 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 
 /* ---------- Marca ---------- */
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 20px; letter-spacing: -.02em; }
-.logo-mark { width: 32px; height: 32px; flex: none; }
+/* Logo de Merxys (imagen): la altura manda y el ancho se ajusta solo */
+.brand-logo { display: block; height: 32px; width: auto; max-width: 100%; }
 .brand b { color: var(--red); font-weight: inherit; }
 
 /* ---------- Botones ---------- */
@@ -104,7 +105,11 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 /* ---------- Formularios ---------- */
 .field { display: grid; gap: 6px; }
 .field > span, .label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
-.field small { font-size: 12px; color: var(--muted); }
+.field small, .field-note { font-size: 12px; color: var(--muted); }
+.field-note { margin-top: -6px; }
+/* Botón con aspecto de enlace (p. ej. "Agregar otra categoría") */
+.link-btn { display: inline-flex; align-items: center; gap: 3px; color: var(--red); font-weight: 500; font-size: inherit; }
+.link-btn:hover { text-decoration: underline; text-underline-offset: 2px; }
 .input, .select, .textarea {
   width: 100%; height: 46px; padding: 0 14px;
   border: 1px solid #dfe1e5; border-radius: 12px; background: #fff;

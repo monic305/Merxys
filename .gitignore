@@ -17,3 +17,6 @@ backend/src/generated/
 Thumbs.db
 *.log
 *.tsbuildinfo
+
+# Copias de seguridad de la base de datos (datos personales)
+backups/

@@ -42,6 +42,13 @@ async function seedLocations() {
   const departments = new Map<string, string>();
   for (const [depCode, depName] of divipola.rows) departments.set(depCode, depName);
 
+  // Ya cargados: no se repiten las 1.155 consultas (el seed corre en cada arranque en Render).
+  const [depCount, munCount] = await Promise.all([prisma.department.count(), prisma.municipality.count()]);
+  if (depCount === departments.size && munCount === divipola.rows.length) {
+    console.log(`✔ Ubicaciones ya cargadas (${depCount} departamentos, ${munCount} municipios)`);
+    return;
+  }
+
   for (const [code, rawName] of departments) {
     const name = titleCase(rawName);
     const kind = code === '11' ? 'DISTRITO_CAPITAL' : 'DEPARTAMENTO';
@@ -138,7 +145,7 @@ async function seedDemo() {
             phone: '3' + String(101234567 + i * 1234567).slice(0, 9),
             address: ['Cra. 11 # 14-32', 'Calle 12 # 9-45', 'Av. Central # 20-10', 'Cra. 9 # 5-60', 'Calle 18 # 11-02'][i % 5],
             hours: 'Lun a sáb · 8:00 a. m. – 7:00 p. m.',
-            coverUrl: b.photo ?? null,
+            photos: b.photo ? { create: [{ url: b.photo, position: 0 }] } : undefined, // foto de portada
             municipalityCode: municipality.code,
             status: b.status,
             verifiedAt: b.status === 'VERIFIED' ? ago(Math.max(b.daysAgo - 1, 0)) : null,

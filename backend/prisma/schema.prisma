@@ -99,11 +99,34 @@ model User {
   avatarUrl      String?    @map("foto_perfil") @db.Text
   role           Role       @map("rol")
   status         UserStatus @default(ACTIVE) @map("estado")
+  // Cuándo aceptó los términos y condiciones al registrarse (null: cuentas creadas por el seed o antes de pedirlos).
+  termsAcceptedAt DateTime? @map("terminos_aceptados_en")
   createdAt      DateTime   @default(now()) @map("creado_en")
   updatedAt      DateTime   @updatedAt @map("actualizado_en")
   business       Business?
+  sessions       Session[]
 
   @@map("usuarios")
+}
+
+// ---------- Sesiones ----------
+
+/// Una fila por navegador con sesión abierta. El navegador guarda un token aleatorio en una cookie
+/// HttpOnly (JavaScript no la puede leer); aquí solo queda su SHA-256 (id), nunca el token.
+/// Cerrar sesión borra la fila; cambiar la contraseña borra TODAS las del usuario.
+model Session {
+  id           String    @id @db.VarChar(64) // SHA-256 del token de la cookie (hex)
+  userId       String    @map("usuario_id") @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @map("creada_en")
+  expiresAt    DateTime  @map("vence_en") // vencimiento absoluto
+  lastActiveAt DateTime  @map("ultima_actividad") // para el cierre por inactividad
+  mfa          String?   @db.VarChar(10) // segundo factor (no se usa por ahora)
+  metadata     Json?     @map("datos") // navegador e IP con que se inició
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sesiones")
 }
 
 // ---------- Negocios ----------
@@ -129,7 +152,6 @@ model Business {
   hours             String?           @map("horario") @db.VarChar(80)
   website           String?           @map("pagina_web") @db.VarChar(200) // opcional; siempre http(s)://
   logoUrl           String?           @map("logo") @db.Text
-  coverUrl          String?           @map("foto_portada") @db.Text
   municipalityCode  String            @map("municipio_codigo") @db.Char(5)
   municipality      Municipality      @relation(fields: [municipalityCode], references: [code], onDelete: Restrict)
   status            BusinessStatus    @default(PENDING) @map("estado")
@@ -138,10 +160,42 @@ model Business {
   updatedAt         DateTime          @updatedAt @map("actualizado_en")
   products          Product[]
   productCategories ProductCategory[]
+  photos            BusinessPhoto[]
+  visits            Visit[]
 
   @@index([status, categoryId])
   @@index([municipalityCode])
   @@map("negocios")
+}
+
+/// Fotos de portada del negocio (el local, la fachada, dónde queda…). Se muestran en la portada de la
+/// ficha pública, en el orden de `position`; la primera también es la miniatura del buscador.
+model BusinessPhoto {
+  id         Int      @id @default(autoincrement())
+  businessId String   @map("negocio_id") @db.Uuid
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  url        String   @db.Text
+  position   Int      @default(0) @map("posicion")
+
+  @@index([businessId, position])
+  @@map("fotos_negocio")
+}
+
+// ---------- Estadísticas de visitas ----------
+
+/// Una visita: al buscador (negocio_id null) o a la ficha de un negocio. `visitorId` es un número
+/// aleatorio que guarda el navegador del visitante (no identifica a la persona): sirve para contar
+/// visitantes únicos. Una misma persona viendo la misma ficha varias veces seguidas cuenta una vez cada 30 min.
+model Visit {
+  id         BigInt    @id @default(autoincrement())
+  businessId String?   @map("negocio_id") @db.Uuid
+  business   Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  visitorId  String    @map("visitante") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("creada_en")
+
+  @@index([businessId, createdAt])
+  @@index([createdAt])
+  @@map("visitas")
 }
 
 // ---------- Tipos de producto ----------

@@ -32,7 +32,7 @@ export const websiteSchema = z
 
 /**
  * Imagen enviada por el frontend: JPEG, PNG o WebP comprimida en el navegador y codificada en base64.
- * Almacenamiento temporal (en la base de datos) hasta definir Supabase Storage.
+ * Se guarda en la base de datos (columnas de texto): no necesita un servicio de archivos aparte.
  * ~1,5 MB de texto ≈ 1,1 MB de imagen.
  */
 export const MAX_IMAGE_CHARS = 1_500_000;
@@ -41,6 +41,12 @@ export const imageDataUrlSchema = z
   .max(MAX_IMAGE_CHARS, 'La imagen es demasiado pesada')
   .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/, 'Formato de imagen no permitido (usa JPG, PNG o WebP)')
   .refine(hasImageSignature, 'El archivo no es una imagen válida');
+
+/**
+ * Imagen dentro de una petición: una NUEVA (data URL, que ImagesService valida con
+ * imageDataUrlSchema y sube) o la dirección de una que ya estaba guardada (para conservarla u ordenarla).
+ */
+export const imageInputSchema = z.string().min(1, 'Imagen vacía').max(MAX_IMAGE_CHARS, 'La imagen es demasiado pesada');
 
 /** Revisa los primeros bytes reales del archivo: el tipo declarado no basta para confiar. */
 function hasImageSignature(dataUrl: string): boolean {

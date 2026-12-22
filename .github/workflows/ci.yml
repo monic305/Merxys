@@ -1,0 +1,104 @@
+# Merxys · Integración continua
+# En cada push (cualquier rama) y en cada pull request: compila la API y el frontend Angular y ejecuta todas las pruebas.
+# Si algo falla, GitHub marca el commit con una ✗ roja y avisa por correo.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Si llega otro push a la misma rama, se cancela la ejecución anterior (ahorra minutos).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: API · compilar y probar
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    # Base de datos de pruebas, igual a la de Docker en desarrollo (PostgreSQL 17).
+    # Las pruebas e2e usan merxys_test (vitest.config.e2e.ts cambia /merxys por /merxys_test).
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: merxys
+          POSTGRES_PASSWORD: merxys-ci
+          POSTGRES_DB: merxys_test
+          TZ: America/Bogota
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U merxys -d merxys_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Solo existe dentro de esta máquina temporal de GitHub: no es una clave real.
+      DATABASE_URL: postgresql://merxys:merxys-ci@localhost:5432/merxys
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # la misma versión que usa Render
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar dependencias (genera el cliente de Prisma)
+        run: npm ci
+
+      - name: Revisar el código (oxlint)
+        run: npm run lint
+
+      - name: Compilar
+        run: npm run build
+
+      - name: Pruebas unitarias
+        run: npm test
+
+      - name: Pruebas de punta a punta (API + base de datos)
+        run: npm run test:e2e
+
+  frontend:
+    name: Frontend Angular · compilar y probar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Compilar para producción (igual que Vercel)
+        run: npm run build
+
+      - name: Pruebas unitarias (Vitest)
+        run: npm test
+
+      - name: Vista previa al compartir (middleware de Vercel)
+        run: |
+          node --check middleware.js
+          npm run test:middleware
+
+      - name: vercel.json válido
+        run: node -e "JSON.parse(require('fs').readFileSync('vercel.json', 'utf8'))"

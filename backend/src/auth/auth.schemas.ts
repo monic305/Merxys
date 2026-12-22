@@ -27,6 +27,8 @@ const commonRegistration = {
   municipalityCode: municipalityCodeSchema,
   address: requiredText(100),
   password: passwordSchema,
+  // Casilla obligatoria del formulario: sin aceptar los términos y condiciones no se crea la cuenta.
+  acceptTerms: z.literal(true, { error: 'Debes aceptar los términos y condiciones para registrarte' }),
 };
 
 /**

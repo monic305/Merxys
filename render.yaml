@@ -1,30 +1,51 @@
-# Despliegue de la API de Merxys en Render (Blueprint).
-# Render lee este archivo al crear el servicio con "New > Blueprint" y el repositorio de GitHub.
+# Despliegue de Merxys en Render (Blueprint): la API (NestJS) y su base de datos PostgreSQL.
+# Render lee este archivo al crear todo con "New > Blueprint" y el repositorio de GitHub.
 # Los valores con `sync: false` se escriben a mano en el panel de Render (son secretos o dependen de otras cuentas).
+# El frontend va en Vercel (frontend/vercel.json) y le reenvía a esta API todo lo que empieza por /api.
+
+databases:
+  - name: merxys-db
+    plan: free            # gratis: 1 GB y vence a los 30 días (luego hay que pasarla a un plan pago o crear otra)
+    region: virginia      # la región de EE. UU. más cercana a Colombia; debe ser la misma de la API
+    postgresMajorVersion: "17"  # la misma de Docker y de GitHub Actions (y compatible con pg_dump 17 para copias)
+    databaseName: merxys
+    user: merxys
+    ipAllowList: []       # sin acceso desde Internet: solo la API (por la red privada de Render)
+
 services:
   - type: web
     name: merxys-api
     runtime: node
     plan: free
+    region: virginia
     rootDir: backend
-    # 1) instala (también las herramientas de compilación), 2) aplica las migraciones en Supabase,
-    # 3) carga departamentos, municipios, categorías y el administrador (no duplica), 4) compila.
-    buildCommand: npm ci --include=dev && npx prisma migrate deploy && npx prisma db seed && npm run build
-    startCommand: npm run start:prod
+    # Compila (instala también las herramientas: Prisma CLI, TypeScript, tsx).
+    buildCommand: npm ci --include=dev && npm run build
+    # Al arrancar: 1) aplica las migraciones pendientes, 2) carga ubicaciones, categorías y el
+    # administrador si faltan (no duplica y es rápido si ya están), 3) inicia la API.
+    # Va aquí y no en el build porque la base solo se alcanza por la red privada al ejecutar el servicio.
+    startCommand: npm run start:render
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "24"
-      # Cadena de Supabase "Session pooler" terminada en ?sslmode=require
+      # Conexión interna a la base de datos de arriba (Render la completa sola)
       - key: DATABASE_URL
-        sync: false
-      # Render genera un secreto aleatorio para firmar los tokens
-      - key: JWT_SECRET
-        generateValue: true
+        fromDatabase:
+          name: merxys-db
+          property: connectionString
       # URL del frontend en Vercel, p. ej. https://merxys.vercel.app (sin "/" al final)
       - key: CORS_ORIGINS
+        sync: false
+      # Proxies delante de la API: Vercel (reenvía /api) + Render. Para conocer la IP real del
+      # visitante en el límite de intentos de inicio de sesión.
+      - key: TRUST_PROXY_HOPS
+        value: "2"
+      # Servicio de imágenes: cloudinary://<api_key>:<api_secret>@<cloud_name> (Cloudinary → Dashboard →
+      # "API environment variable"). Obligatoria: sin ella la API no arranca en producción.
+      - key: CLOUDINARY_URL
         sync: false
       # Primer administrador del panel
       - key: ADMIN_EMAIL

@@ -1,20 +1,22 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { PasswordHasher, SignInService } from '@nestjs/authentication';
 import { duplicateDocumentMessage, sameDocumentWhere } from '../common/documents.js';
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import { LocationsService } from '../locations/locations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { profileSelect, toProfile, type UserProfile } from './auth-user.js';
 import type { LoginDto, RegisterDto } from './auth.schemas.js';
-import { blockedException } from './jwt-auth.provider.js';
+import { LoginAttempts } from './login-attempts.js';
+import { blockedException } from './session-auth.provider.js';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly hasher: PasswordHasher,
-    private readonly tokens: TokenService,
+    private readonly signIn: SignInService,
     private readonly locations: LocationsService,
+    private readonly attempts: LoginAttempts,
   ) {}
 
   /** Crea el usuario dueño y su negocio (estado PENDIENTE) en una sola transacción. */
@@ -45,6 +47,7 @@ export class AuthService {
           documentNumber: document,
           passwordHash,
           role: dto.role,
+          termsAcceptedAt: new Date(), // aceptó los términos y condiciones (acceptTerms: true)
           business: {
             create: {
               name: isNit ? dto.legalName : dto.businessName, // la razón social es el nombre de la empresa en el buscador
@@ -67,11 +70,17 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
+    // Límite por cuenta (además del de IP): 10 contraseñas incorrectas en 15 min bloquean ese correo un rato.
+    this.attempts.assertAllowed(dto.email);
     const found = await this.prisma.user.findUnique({ where: { email: dto.email }, select: { ...profileSelect, passwordHash: true } });
     // verify() revisa un hash ficticio si el correo no existe: el tiempo de respuesta
     // no revela qué correos están registrados.
     const valid = await this.hasher.verify(dto.password, found?.passwordHash);
-    if (!valid || !found) throw new UnauthorizedException('Correo o contraseña incorrectos');
+    if (!valid || !found) {
+      this.attempts.recordFailure(dto.email);
+      throw new UnauthorizedException('Correo o contraseña incorrectos');
+    }
+    this.attempts.reset(dto.email);
     if (found.status === 'BLOCKED') throw blockedException(); // solo se informa con la clave correcta
 
     if (this.hasher.needsRehash(found.passwordHash)) {
@@ -85,8 +94,17 @@ export class AuthService {
     return toProfile(await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: profileSelect }));
   }
 
+  /** POST /auth/logout: cierra la sesión de ESTE navegador (borra la fila y la cookie). */
+  async logout() {
+    await this.signIn.signOut();
+  }
+
+  /**
+   * Abre la sesión en este navegador: crea la fila en `sesiones` y envía la cookie HttpOnly
+   * (Set-Cookie). El cuerpo NO lleva ningún token: solo los datos para pintar la interfaz.
+   */
   private async session(user: UserProfile) {
-    const { accessToken, expiresIn } = await this.tokens.issue(user.id, { method: 'password' });
-    return { accessToken, expiresIn, user };
+    const { session } = await this.signIn.signIn(user.id, { method: 'password' });
+    return { user, expiresAt: session.expiresAt };
   }
 }

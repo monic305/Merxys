@@ -1,0 +1,6 @@
+# Archivos que no se publican en Vercel (siguen en el repositorio)
+_version-anterior
+tests
+node_modules
+dist
+.angular

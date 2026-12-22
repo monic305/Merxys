@@ -1,6 +1,9 @@
 import { z } from 'zod';
-import { departmentCodeSchema, imageDataUrlSchema, municipalityCodeSchema, phoneSchema, requiredText, websiteSchema } from '../common/schemas.js';
+import { departmentCodeSchema, imageInputSchema, municipalityCodeSchema, phoneSchema, requiredText, websiteSchema } from '../common/schemas.js';
 import { cleanSpaces } from '../common/text.js';
+
+/** Fotos de portada que puede tener un negocio. */
+export const MAX_BUSINESS_PHOTOS = 8;
 
 /**
  * Edición del negocio por su dueño. strictObject: enviar `nit`, `status`, `documentNumber`
@@ -17,7 +20,10 @@ export const updateBusinessSchema = z
     address: requiredText(100),
     departmentCode: departmentCodeSchema,
     municipalityCode: municipalityCodeSchema,
-    logoUrl: imageDataUrlSchema.nullable(), // null = quitar el logo
+    logoUrl: imageInputSchema.nullable(), // imagen nueva, la misma dirección (sin cambio) o null = quitar el logo
+    // Fotos de portada (el local, la fachada, dónde queda…), en el orden en que se muestran.
+    // Reemplaza la galería completa; [] = quitarlas todas.
+    photos: z.array(imageInputSchema).max(MAX_BUSINESS_PHOTOS, `Máximo ${MAX_BUSINESS_PHOTOS} fotos de portada`),
   })
   .partial()
   .refine((v) => (v.departmentCode === undefined) === (v.municipalityCode === undefined), {

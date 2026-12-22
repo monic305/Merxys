@@ -1,0 +1,8 @@
+/* ============================================================
+   Merxys · Ajustes para Angular
+   Los componentes de Angular agregan su propia etiqueta (mx-root,
+   las páginas…). Con display: contents esas etiquetas no crean una
+   caja: el diseño queda igual que con el HTML original, donde el
+   encabezado, el contenido y el pie eran hijos directos de <body>.
+   ============================================================ */
+mx-root, .host-contents { display: contents; }

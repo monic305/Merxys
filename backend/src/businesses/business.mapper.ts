@@ -25,6 +25,11 @@ export function toProduct(p: ProductRow) {
   };
 }
 
+/** Fotos de portada del negocio, en su orden. */
+export const photoOrder = [{ position: 'asc' }, { id: 'asc' }] satisfies Prisma.BusinessPhotoOrderByWithRelationInput[];
+/** Todas las fotos de portada: para la ficha y el perfil (pueden pesar varios cientos de KB cada una). */
+export const allPhotosSelect = { photos: { select: { url: true }, orderBy: photoOrder } } satisfies Prisma.BusinessSelect;
+
 const locationSelect = {
   municipality: { select: { code: true, name: true, department: { select: { code: true, name: true } } } },
 } satisfies Prisma.BusinessSelect;
@@ -32,7 +37,10 @@ const locationSelect = {
 /** Lo que cualquier visitante puede ver de un negocio verificado. */
 export const publicBusinessSelect = {
   id: true, name: true, description: true, phone: true, address: true, hours: true, website: true,
-  logoUrl: true, coverUrl: true, status: true, verifiedAt: true,
+  logoUrl: true, status: true, verifiedAt: true,
+  // En listados (buscador, administrador) basta la primera foto: la miniatura. Las vistas de detalle
+  // la reemplazan por todas (allPhotosSelect).
+  photos: { select: { url: true }, orderBy: photoOrder, take: 1 },
   category: { select: { id: true, name: true } },
   owner: { select: { email: true } }, // correo de contacto publicado
   ...locationSelect,
@@ -54,7 +62,8 @@ export function toPublicBusiness(b: PublicBusinessRow) {
     hours: b.hours,
     website: b.website,
     logoUrl: b.logoUrl,
-    coverUrl: b.coverUrl,
+    photos: b.photos.map((p) => p.url), // fotos de portada (la primera es la miniatura del buscador)
+    coverUrl: b.photos[0]?.url ?? null,
     status: b.status,
     verifiedAt: b.verifiedAt,
   };

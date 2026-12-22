@@ -1,4 +1,4 @@
-// Tipos de negocio de Merxys (los mismos ids que usa el frontend en assets/js/store.js).
+// Tipos de negocio de Merxys (los mismos ids que usa el frontend en src/app/core/categories.ts).
 //
 // `keywords` = otros NOMBRES de la categoría completa. Buscar una de estas palabras trae
 // TODOS los negocios de la categoría ("belleza" -> salones, spas y barberías).

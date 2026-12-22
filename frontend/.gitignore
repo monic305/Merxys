@@ -1,0 +1,6 @@
+# Angular: compilados y caché (no se suben)
+/dist
+/out-tsc
+/.angular/cache
+/node_modules
+/coverage

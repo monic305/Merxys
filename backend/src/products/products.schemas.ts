@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_IMAGE_CHARS, requiredText } from '../common/schemas.js';
+import { imageInputSchema, requiredText } from '../common/schemas.js';
 import { cleanSpaces } from '../common/text.js';
 
 export const MAX_PHOTOS = 8;
@@ -9,7 +9,7 @@ export const MAX_PHOTOS = 8;
  * producto YA tenía (para conservarla o reordenarla). El servicio comprueba lo segundo:
  * no se aceptan URLs arbitrarias.
  */
-const photoSchema = z.string().min(1).max(MAX_IMAGE_CHARS);
+const photoSchema = imageInputSchema;
 
 const productFields = {
   type: z.enum(['PRODUCT', 'SERVICE']).default('PRODUCT'),

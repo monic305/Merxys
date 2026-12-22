@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { privateBusinessSelect, productsInclude, toPrivateBusiness, toProduct } from '../businesses/business.mapper.js';
+import { allPhotosSelect, privateBusinessSelect, productsInclude, toPrivateBusiness, toProduct } from '../businesses/business.mapper.js';
 import { duplicateDocumentMessage, sameDocumentWhere } from '../common/documents.js';
 import { isUniqueViolation } from '../common/prisma-errors.js';
 import type { BusinessStatus, UserStatus } from '../generated/prisma/enums.js';
@@ -85,7 +85,7 @@ export class AdminService {
 
   /** Ficha completa para verificar: todos los datos del dueño y sus productos. */
   async business(id: string) {
-    const b = await this.prisma.business.findUnique({ where: { id }, select: { ...privateBusinessSelect, ...productsInclude } });
+    const b = await this.prisma.business.findUnique({ where: { id }, select: { ...privateBusinessSelect, ...allPhotosSelect, ...productsInclude } });
     if (!b) throw new NotFoundException('Negocio no encontrado');
     return { ...toPrivateBusiness(b), products: b.products.map(toProduct) };
   }

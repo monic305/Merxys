@@ -9,8 +9,7 @@ const databaseUrl = (env.DATABASE_URL ?? process.env.DATABASE_URL ?? '').replace
 const testEnv = {
   NODE_ENV: 'test',
   DATABASE_URL: databaseUrl,
-  JWT_SECRET: env.JWT_SECRET ?? process.env.JWT_SECRET ?? '',
-  ACCESS_TOKEN_TTL: '15m',
+  SESSION_TTL: '1h',
   TEST_ADMIN_EMAIL: 'admin@test.merxys.dev',
   TEST_ADMIN_PASSWORD: 'admin-test-1234',
 };
